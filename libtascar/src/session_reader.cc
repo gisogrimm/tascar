@@ -172,11 +172,16 @@ void TASCAR::tsc_reader_t::read_xml()
       add_author(name, of);
     } else if(tsccfg::node_get_name(sne) == "bibitem") {
       add_bibitem(tsccfg::node_get_text(sne));
-
-    } else if((tsccfg::node_get_name(sne) != "include") &&
-              (tsccfg::node_get_name(sne) != "mainwindow") &&
-              (tsccfg::node_get_name(sne) != "description"))
-      add_warning("Invalid element: " + tsccfg::node_get_name(sne), sne);
+    } else {
+      const std::vector<std::string> allowed_elements = {
+          "include", "mainwindow", "description", "tosc_port"};
+      bool is_valid = false;
+      for(const auto& elem : allowed_elements)
+        if(tsccfg::node_get_name(sne) == elem)
+          is_valid = true;
+      if(!is_valid)
+        add_warning("Invalid element: " + tsccfg::node_get_name(sne), sne);
+    }
     if(tsccfg::node_get_name(sne) == "module")
       add_module(sne);
   }

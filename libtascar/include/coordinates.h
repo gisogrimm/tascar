@@ -232,11 +232,11 @@ namespace TASCAR {
     /**
        \brief Default constructor, initialize to origin
     */
-    pos_t() : x(0), y(0), z(0){};
+    pos_t() : x(0), y(0), z(0) {};
     /**
        \brief Initialize to cartesian coordinates
     */
-    pos_t(double nx, double ny, double nz) : x(nx), y(ny), z(nz){};
+    pos_t(double nx, double ny, double nz) : x(nx), y(ny), z(nz) {};
     /**
        \brief Format as string in cartesian coordinates
     */
@@ -375,11 +375,11 @@ namespace TASCAR {
     /**
        \brief Default constructor, initialize to origin
     */
-    posf_t() : x(0), y(0), z(0){};
+    posf_t() : x(0), y(0), z(0) {};
     /**
        \brief Initialize to cartesian coordinates
     */
-    posf_t(float nx, float ny, float nz) : x(nx), y(ny), z(nz){};
+    posf_t(float nx, float ny, float nz) : x(nx), y(ny), z(nz) {};
     /**
        \brief Format as string in cartesian coordinates
     */
@@ -397,8 +397,8 @@ namespace TASCAR {
   /// Spherical coordinates
   class sphere_t {
   public:
-    sphere_t(double r_, double az_, double el_) : r(r_), az(az_), el(el_){};
-    sphere_t() : r(0), az(0), el(0){};
+    sphere_t(double r_, double az_, double el_) : r(r_), az(az_), el(el_) {};
+    sphere_t() : r(0), az(0), el(0) {};
     /// Convert from cartesian coordinates
     sphere_t(pos_t c)
     {
@@ -433,8 +433,8 @@ namespace TASCAR {
   class zyx_euler_t {
   public:
     std::string print(const std::string& delim = ", ") const;
-    zyx_euler_t(double z_, double y_, double x_) : z(z_), y(y_), x(x_){};
-    zyx_euler_t() : z(0), y(0), x(0){};
+    zyx_euler_t(double z_, double y_, double x_) : z(z_), y(y_), x(x_) {};
+    zyx_euler_t() : z(0), y(0), x(0) {};
     /// Return Euler transformation from position vector
     inline void set_from_pos(TASCAR::pos_t pos)
     {
@@ -454,7 +454,7 @@ namespace TASCAR {
 
   class rotmat_t {
   public:
-    rotmat_t(){};
+    rotmat_t() {};
     rotmat_t(const zyx_euler_t& eul) { set_from_euler(eul); };
     inline void set_from_euler(const zyx_euler_t& eul)
     {
@@ -501,6 +501,40 @@ namespace TASCAR {
       const double t31 = m31 * rhs.m11 + m32 * rhs.m21 + m33 * rhs.m31;
       const double t32 = m31 * rhs.m12 + m32 * rhs.m22 + m33 * rhs.m32;
       const double t33 = m31 * rhs.m13 + m32 * rhs.m23 + m33 * rhs.m33;
+
+      // Assign computed values back to members
+      m11 = t11;
+      m12 = t12;
+      m13 = t13;
+      m21 = t21;
+      m22 = t22;
+      m23 = t23;
+      m31 = t31;
+      m32 = t32;
+      m33 = t33;
+
+      return *this;
+    };
+
+    /**
+     * @brief Left-multiplication operator (this = rhs * this)
+     * Used for applying transformations in world space.
+     */
+    inline rotmat_t& left_multiply(const rotmat_t& rhs)
+    {
+      // Store current values in temporary variables to ensure correct
+      // calculation when writing back to member variables.
+      const double t11 = rhs.m11 * m11 + rhs.m12 * m21 + rhs.m13 * m31;
+      const double t12 = rhs.m11 * m12 + rhs.m12 * m22 + rhs.m13 * m32;
+      const double t13 = rhs.m11 * m13 + rhs.m12 * m23 + rhs.m13 * m33;
+
+      const double t21 = rhs.m21 * m11 + rhs.m22 * m21 + rhs.m23 * m31;
+      const double t22 = rhs.m21 * m12 + rhs.m22 * m22 + rhs.m23 * m32;
+      const double t23 = rhs.m21 * m13 + rhs.m22 * m23 + rhs.m23 * m33;
+
+      const double t31 = rhs.m31 * m11 + rhs.m32 * m21 + rhs.m33 * m31;
+      const double t32 = rhs.m31 * m12 + rhs.m32 * m22 + rhs.m33 * m32;
+      const double t33 = rhs.m31 * m13 + rhs.m32 * m23 + rhs.m33 * m33;
 
       // Assign computed values back to members
       m11 = t11;
@@ -921,9 +955,9 @@ namespace TASCAR {
 
   class c6dof_t {
   public:
-    c6dof_t(){};
+    c6dof_t() {};
     c6dof_t(const pos_t& psrc, const zyx_euler_t& osrc)
-        : position(psrc), orientation(osrc){};
+        : position(psrc), orientation(osrc) {};
     pos_t position;
     // zyx_euler_t orientation;
     rotmat_t orientation;
@@ -945,9 +979,9 @@ namespace TASCAR {
 
   class quaternion_t {
   public:
-    quaternion_t() : w(0), x(0), y(0), z(0){};
+    quaternion_t() : w(0), x(0), y(0), z(0) {};
     quaternion_t(float w_, float x_, float y_, float z_)
-        : w(w_), x(x_), y(y_), z(z_){};
+        : w(w_), x(x_), y(y_), z(z_) {};
     float w;
     float x;
     float y;
