@@ -22,7 +22,7 @@ ifeq "x$(ARCH)" "xx86_64"
 endif
 
 CXXFLAGS += -Wall -Wextra -Wdeprecated-declarations -Wno-psabi -std=c++17 -pthread	\
--ggdb -fno-finite-math-only -Wno-psabi
+-ggdb -fno-finite-math-only -Wno-psabi -fopenmp
 # -Wconversion
 # -Werror
 

@@ -22,6 +22,8 @@
 
 #include "acousticmodel.h"
 #include "errorhandling.h"
+#include <algorithm>
+#include <execution>
 
 using namespace TASCAR;
 using namespace TASCAR::Acousticmodel;
@@ -428,10 +430,15 @@ void world_t::process(const TASCAR::transport_t& tp)
     receivers_[k]->set_next_gain(gain_inner);
   }
   // calculate acoustic models:
-  for(auto& graph : receivergraphs) {
-    graph->process(tp);
-    local_active_point += graph->get_active_pointsource();
+  // for(auto& graph : receivergraphs) {
+  //   graph->process(tp);
+  //   local_active_point += graph->get_active_pointsource();
+  // }
+#pragma omp parallel for schedule(dynamic)
+  for(int i = 0; i < (int)receivergraphs.size(); ++i) {
+    receivergraphs[i]->process(tp);
   }
+
   // apply post-processing and receiver gain of reverb receivers:
   for(auto& rec : receivers_)
     if(rec->is_reverb) {
