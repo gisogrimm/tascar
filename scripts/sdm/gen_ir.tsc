@@ -3,11 +3,13 @@
   <scene>
     <receiver type="amb1h1v" scatterreflections="4" scatterspread="20" channelorder="FuMa"/>
     <source>
-      <position>0 2 0 0</position>
+      <position>0 2 0.1 0.03</position>
       <sound/>
     </source>
-    <facegroup name="walls" shoebox="7 6 3" scattering="0.1" mute="true"/>
-    <face name="w1" height="3" width="3" dorientation="0 0 0" dlocation="-2 -1 -1" scattering="0.5"/>
-    <reverb type="simplefdn" volumetric="7 6 3" forwardstages="1"/>
+    <facegroup name="walls" shoebox="7 6 3" material="plaster" scattering="0.5" mute="false"/>
+    <!--
+        <face name="w1" height="3" width="3" dorientation="0 0 0" dlocation="-2 -1 -1" scattering="0.5"/>
+    -->
+    <reverb type="simplefdn" volumetric="7 6 3" forwardstages="1" image="false"/>
   </scene>
 </session>
