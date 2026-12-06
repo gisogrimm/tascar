@@ -274,6 +274,7 @@ scene_t::scene_t(tsccfg::node_t xmlsrc)
     GET_ATTRIBUTE(guicenter, "m", "origin of GUI window");
     GET_ATTRIBUTE(c, "m/s", "speed of sound");
     GET_ATTRIBUTE_BOOL(active, "render scene");
+    GET_ATTRIBUTE_BOOL(use_openmp, "use openmp for automatic parallelization");
     description = tsccfg::node_get_text(e, "description");
     for(auto mat :
         {material_t("parquet",

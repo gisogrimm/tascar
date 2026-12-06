@@ -385,7 +385,7 @@ world_t::~world_t()
     delete receivergraph;
 }
 
-void world_t::process(const TASCAR::transport_t& tp)
+void world_t::process(const TASCAR::transport_t& tp, bool use_openmp)
 {
   uint32_t local_active_point(0);
   uint32_t local_active_diffuse(0);
@@ -429,16 +429,22 @@ void world_t::process(const TASCAR::transport_t& tp)
     }
     receivers_[k]->set_next_gain(gain_inner);
   }
-  // calculate acoustic models:
-  // for(auto& graph : receivergraphs) {
-  //   graph->process(tp);
-  //   local_active_point += graph->get_active_pointsource();
-  // }
-#pragma omp parallel for schedule(dynamic)
-  for(int i = 0; i < (int)receivergraphs.size(); ++i) {
-    receivergraphs[i]->process(tp);
-  }
 
+  if(use_openmp) {
+// The 'reduction(+:local_active_point)' creates private copies for each thread
+// and sums them into the original variable at the end of the loop.
+#pragma omp parallel for schedule(dynamic) reduction(+ : local_active_point)
+    for(int i = 0; i < (int)receivergraphs.size(); ++i) {
+      receivergraphs[i]->process(tp);
+      local_active_point += receivergraphs[i]->get_active_pointsource();
+    }
+  } else {
+    // Standard sequential processing
+    for(auto& graph : receivergraphs) {
+      graph->process(tp);
+      local_active_point += graph->get_active_pointsource();
+    }
+  }
   // apply post-processing and receiver gain of reverb receivers:
   for(auto& rec : receivers_)
     if(rec->is_reverb) {

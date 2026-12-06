@@ -314,7 +314,7 @@ void TASCAR::render_core_t::process(uint32_t nframes,
      */
     // process world:
     if(world) {
-      world->process(tp);
+      world->process(tp, use_openmp);
       active_pointsources = world->get_active_pointsource();
       active_diffuse_sound_fields = world->get_active_diffuse_sound_field();
     } else {

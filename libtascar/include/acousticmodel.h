@@ -82,9 +82,9 @@ namespace TASCAR {
         double A1;
         double s1;
         double s2;
-        state_t() : A1(0), s1(0), s2(0){};
+        state_t() : A1(0), s1(0), s2(0) {};
       };
-      diffractor_t() : b_inner(true), manual_aperture(0){};
+      diffractor_t() : b_inner(true), manual_aperture(0) {};
       /**
          \brief Apply diffraction model
 
@@ -123,7 +123,7 @@ namespace TASCAR {
       diffuse_t(tsccfg::node_t cfg, uint32_t chunksize,
                 TASCAR::levelmeter_t& rmslevel_, const std::string& name,
                 plugin_processor_t& plugins_);
-      virtual ~diffuse_t(){};
+      virtual ~diffuse_t() {};
       virtual void preprocess(const TASCAR::transport_t& tp);
       void configure();
       void post_prepare();
@@ -367,7 +367,7 @@ namespace TASCAR {
           const source_t* src, const soundpath_t* parent_ = NULL,
           const reflector_t* generator_ =
               NULL); ///< constructor, for primary sources set parent_ to NULL
-      virtual ~soundpath_t(){};
+      virtual ~soundpath_t() {};
       void update_position(); ///< Update image source position from parent and
                               ///< reflector
       pos_t get_effective_position(
@@ -536,7 +536,7 @@ namespace TASCAR {
       /** \brief Process the mirror model and all acoustic models.
           \ingroup callgraph
       */
-      void process(const TASCAR::transport_t& tp);
+      void process(const TASCAR::transport_t& tp, bool use_openmp);
       /// Return number of active point sources, including image sources
       uint32_t get_active_pointsource() const { return active_pointsource; };
       /// Return number of active diffuse sound fields

@@ -366,6 +366,7 @@ void osc_scene_t::add_child_methods(TASCAR::osc_server_t* srv)
   std::string oldpref(srv->get_prefix());
   srv->set_prefix(ctlname);
   srv->add_bool("/active", &(scene->active));
+  srv->add_bool("/use_openmp", &(scene->use_openmp));
   srv->set_prefix(oldpref);
   std::vector<object_t*> obj(scene->get_objects());
   for(std::vector<object_t*>::iterator it = obj.begin(); it != obj.end();

@@ -496,6 +496,7 @@ namespace TASCAR {
       std::string name;
       std::string id;
       double c;
+      bool use_openmp = false;
       /**
          \brief Update geometry of all objects within a scene based on current
          transport time \param t Transport time \ingroup callgraph \callgraph
