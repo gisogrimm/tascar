@@ -1207,7 +1207,7 @@ pos_t soundpath_t::get_effective_position(const pos_t& p_rec, float& gain)
   if(!reflector)
     return position;
   // calculate orthogonal point on plane:
-  auto pcut_rec = reflector->nearest_on_plane(p_rec);
+  const auto& pcut_rec = reflector->nearest_on_plane(p_rec);
   // if receiver is behind reflector then return zero:
   if(dot_prod(p_rec - pcut_rec, reflector->get_normal()) < 0) {
     gain = 0;
@@ -1217,7 +1217,8 @@ pos_t soundpath_t::get_effective_position(const pos_t& p_rec, float& gain)
   float len_src(distancef(p_cut, position));
   // calculate intersection:
   float ratio(len_receiver / std::max(1e-6f, (len_receiver + len_src)));
-  pos_t p_is(p_cut - pcut_rec);
+  auto p_is = p_cut;
+  p_is -= pcut_rec;
   p_is *= ratio;
   p_is += pcut_rec;
   p_is = reflector->nearest(p_is);
@@ -1227,8 +1228,10 @@ pos_t soundpath_t::get_effective_position(const pos_t& p_rec, float& gain)
   make_friendly_number(gain);
   if(reflector->edgereflection) {
     // distance between intersection and source position
-    auto dist_img = distancef(p_is, position);
-    auto p_eff = (p_is - p_rec).normal();
+    const auto& dist_img = distancef(p_is, position);
+    auto p_eff = p_is;
+    p_eff -= p_rec;
+    p_eff.normalize();
     p_eff *= dist_img;
     p_eff += p_is;
     return p_eff;
