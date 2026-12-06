@@ -190,8 +190,10 @@ namespace TASCAR {
         // cos -sin  0
         // sin  cos  0
         //  0    0   1
-        double xn = cos(a) * x - sin(a) * y;
-        double yn = cos(a) * y + sin(a) * x;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        double xn = cosa * x - sina * y;
+        double yn = cosa * y + sina * x;
         x = xn;
         y = yn;
       }
@@ -206,8 +208,10 @@ namespace TASCAR {
         // 1   0    0
         // 0  cos -sin
         // 0  sin  cos
-        double zn = cos(a) * z + sin(a) * y;
-        double yn = cos(a) * y - sin(a) * z;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        double zn = cosa * z + sina * y;
+        double yn = cosa * y - sina * z;
         z = zn;
         y = yn;
       }
@@ -222,8 +226,10 @@ namespace TASCAR {
         // cos 0 sin
         //  0  1   0
         // -sin 0  cos
-        double xn = cos(a) * x + sin(a) * z;
-        double zn = cos(a) * z - sin(a) * x;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        double xn = cosa * x + sina * z;
+        double zn = cosa * z - sina * x;
         z = zn;
         x = xn;
       }
@@ -232,11 +238,11 @@ namespace TASCAR {
     /**
        \brief Default constructor, initialize to origin
     */
-    pos_t() : x(0), y(0), z(0) {};
+    pos_t() : x(0), y(0), z(0){};
     /**
        \brief Initialize to cartesian coordinates
     */
-    pos_t(double nx, double ny, double nz) : x(nx), y(ny), z(nz) {};
+    pos_t(double nx, double ny, double nz) : x(nx), y(ny), z(nz){};
     /**
        \brief Format as string in cartesian coordinates
     */
@@ -333,8 +339,10 @@ namespace TASCAR {
         // cos -sin  0
         // sin  cos  0
         //  0    0   1
-        float xn = cosf(a) * x - sinf(a) * y;
-        float yn = cosf(a) * y + sinf(a) * x;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        float xn = cosa * x - sina * y;
+        float yn = cosa * y + sina * x;
         x = xn;
         y = yn;
       }
@@ -349,8 +357,10 @@ namespace TASCAR {
         // 1   0    0
         // 0  cos -sin
         // 0  sin  cos
-        float zn = cosf(a) * z + sinf(a) * y;
-        float yn = cosf(a) * y - sinf(a) * z;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        float zn = cosa * z + sina * y;
+        float yn = cosa * y - sina * z;
         z = zn;
         y = yn;
       }
@@ -365,8 +375,10 @@ namespace TASCAR {
         // cos 0 sin
         //  0  1   0
         // -sin 0  cos
-        float xn = cosf(a) * x + sinf(a) * z;
-        float zn = cosf(a) * z - sinf(a) * x;
+        auto sina = std::sin(a);
+        auto cosa = std::cos(a);
+        float xn = cosa * x + sina * z;
+        float zn = cosa * z - sina * x;
         z = zn;
         x = xn;
       }
@@ -375,11 +387,11 @@ namespace TASCAR {
     /**
        \brief Default constructor, initialize to origin
     */
-    posf_t() : x(0), y(0), z(0) {};
+    posf_t() : x(0), y(0), z(0){};
     /**
        \brief Initialize to cartesian coordinates
     */
-    posf_t(float nx, float ny, float nz) : x(nx), y(ny), z(nz) {};
+    posf_t(float nx, float ny, float nz) : x(nx), y(ny), z(nz){};
     /**
        \brief Format as string in cartesian coordinates
     */
@@ -397,8 +409,8 @@ namespace TASCAR {
   /// Spherical coordinates
   class sphere_t {
   public:
-    sphere_t(double r_, double az_, double el_) : r(r_), az(az_), el(el_) {};
-    sphere_t() : r(0), az(0), el(0) {};
+    sphere_t(double r_, double az_, double el_) : r(r_), az(az_), el(el_){};
+    sphere_t() : r(0), az(0), el(0){};
     /// Convert from cartesian coordinates
     sphere_t(pos_t c)
     {
@@ -433,8 +445,8 @@ namespace TASCAR {
   class zyx_euler_t {
   public:
     std::string print(const std::string& delim = ", ") const;
-    zyx_euler_t(double z_, double y_, double x_) : z(z_), y(y_), x(x_) {};
-    zyx_euler_t() : z(0), y(0), x(0) {};
+    zyx_euler_t(double z_, double y_, double x_) : z(z_), y(y_), x(x_){};
+    zyx_euler_t() : z(0), y(0), x(0){};
     /// Return Euler transformation from position vector
     inline void set_from_pos(TASCAR::pos_t pos)
     {
@@ -454,7 +466,7 @@ namespace TASCAR {
 
   class rotmat_t {
   public:
-    rotmat_t() {};
+    rotmat_t(){};
     rotmat_t(const zyx_euler_t& eul) { set_from_euler(eul); };
     inline void set_from_euler(const zyx_euler_t& eul)
     {
@@ -955,9 +967,9 @@ namespace TASCAR {
 
   class c6dof_t {
   public:
-    c6dof_t() {};
+    c6dof_t(){};
     c6dof_t(const pos_t& psrc, const zyx_euler_t& osrc)
-        : position(psrc), orientation(osrc) {};
+        : position(psrc), orientation(osrc){};
     pos_t position;
     // zyx_euler_t orientation;
     rotmat_t orientation;
@@ -979,9 +991,9 @@ namespace TASCAR {
 
   class quaternion_t {
   public:
-    quaternion_t() : w(0), x(0), y(0), z(0) {};
+    quaternion_t() : w(0), x(0), y(0), z(0){};
     quaternion_t(float w_, float x_, float y_, float z_)
-        : w(w_), x(x_), y(y_), z(z_) {};
+        : w(w_), x(x_), y(y_), z(z_){};
     float w;
     float x;
     float y;
