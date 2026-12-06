@@ -79,16 +79,14 @@ App::pdf_export_t::pdf_export_t(const std::string& session_filename,
 
 App::pdf_export_t::~pdf_export_t()
 {
-  for(std::vector<TASCAR::render_core_t*>::iterator sit = scenes.begin();
-      sit != scenes.end(); ++sit)
-    delete(*sit);
+  for(auto pscene : scenes)
+    delete pscene;
 }
 
 void App::pdf_export_t::set_ism_order_range(uint32_t ism_min, uint32_t ism_max)
 {
-  for(std::vector<TASCAR::render_core_t*>::iterator ipl = scenes.begin();
-      ipl != scenes.end(); ++ipl)
-    (*ipl)->set_ism_order_range(ism_min, ism_max);
+  for(auto pscene : scenes)
+    pscene->set_ism_order_range(ism_min, ism_max);
 }
 
 void App::pdf_export_t::add_scene(tsccfg::node_t sne)
@@ -98,9 +96,8 @@ void App::pdf_export_t::add_scene(tsccfg::node_t sne)
 
 void App::pdf_export_t::render_time(const std::vector<double>& t)
 {
-  for(std::vector<TASCAR::render_core_t*>::iterator it = scenes.begin();
-      it != scenes.end(); ++it)
-    render_time(*it, t);
+  for(auto pscene : scenes)
+    render_time(pscene, t);
 }
 
 void App::pdf_export_t::render_time(TASCAR::render_core_t* s,
@@ -162,13 +159,6 @@ void App::pdf_export_t::render_time(TASCAR::render_core_t* s,
     s->process(1, tp, dIn, dOut);
     draw(TSCGUI::scene_draw_t::yz);
   }
-  // for(uint32_t k=0;k<t.size();k++){
-  //  time = t[k];
-  //  //s->geometry_update(time);
-  //  s->process(time,1,dIn,dOut);
-  //  s->process(time,1,dIn,dOut);
-  //  draw(scene_draw_t::p);
-  //}
   s->release();
 }
 
@@ -286,6 +276,7 @@ int main(int argc, char** argv)
   uint32_t ism_min(0);
   uint32_t ism_max(3);
   int option_index(0);
+  bool set_ismrange = false;
   std::vector<double> time;
   while((opt = getopt_long(argc, argv, options, long_options, &option_index)) !=
         -1) {
@@ -310,9 +301,11 @@ int main(int argc, char** argv)
       break;
     case '0':
       ism_min = atoi(optarg);
+      set_ismrange = true;
       break;
     case '1':
       ism_max = atoi(optarg);
+      set_ismrange = true;
       break;
     }
   }
@@ -330,7 +323,8 @@ int main(int argc, char** argv)
   App::pdf_export_t c(tscfile, pdffile);
   if(b_am)
     c.draw_acousticmodel();
-  c.set_ism_order_range(ism_min, ism_max);
+  if(set_ismrange)
+    c.set_ism_order_range(ism_min, ism_max);
   c.render_time(time);
   return 0;
 }
