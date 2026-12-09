@@ -21,20 +21,12 @@
 #include "errorhandling.h"
 #include "glabsensorplugin.h"
 #include <atomic>
+#include <chrono>
 #include <lsl_cpp.h>
 #include <mutex>
-#include <sys/time.h>
 #include <thread>
 
 using namespace TASCAR;
-
-double gettime()
-{
-  struct timeval tv;
-  memset(&tv, 0, sizeof(timeval));
-  gettimeofday(&tv, NULL);
-  return (double)(tv.tv_sec) + 0.000001 * tv.tv_usec;
-}
 
 class rigid_t {
 public:
@@ -52,14 +44,15 @@ private:
 
 public:
   std::vector<double> c6dof;
-  double last_call;
+  std::chrono::steady_clock::time_point last_call;
 };
 
 rigid_t::rigid_t(const std::string& name_, double freq, lo_address datatarget_,
                  std::string dataprefix_, bool use_lsl,
                  std::map<std::string, lsl::stream_outlet*>& lslmap)
     : name(name_), datatarget(datatarget_), dataprefix(dataprefix_),
-      c6dof(6, 0.0), last_call(gettime() - 24.0 * 3600.0)
+      c6dof(6, 0.0),
+      last_call(std::chrono::steady_clock::now() - std::chrono::hours(24))
 {
   if(use_lsl) {
     if(lslmap.find(name_) == lslmap.end()) {
@@ -96,7 +89,7 @@ void rigid_t::process(double x, double y, double z, double rz, double ry,
     lo_send(datatarget, (dataprefix + "/" + name).c_str(), "ffffff", x, y, z,
             rz, ry, rx);
   }
-  last_call = gettime();
+  last_call = std::chrono::steady_clock::now();
 }
 
 #define OSCHANDLER(classname, methodname)                                      \
@@ -124,7 +117,7 @@ public:
   OSCHANDLER(qualisys_tracker_t, qtm6d);
 
 private:
-  TASCAR::osc_server_t oscserver;
+  TASCAR::osc_server_t oscserver_qtm;
   std::string qtmurl = "osc.udp://localhost:22225/";
   std::string dataurl = "";
   std::string dataprefix = "";
@@ -136,7 +129,7 @@ private:
   int32_t srv_port = 0;
   double nominal_freq = 1.0;
   std::map<std::string, rigid_t*> rigids;
-  double last_prepared;
+  std::chrono::steady_clock::time_point last_prepared;
   std::atomic_bool run_preparethread = true;
   std::thread preparethread;
   std::atomic_bool isprepared = false;
@@ -168,12 +161,21 @@ int qualisys_tracker_t::qtmxml(const char*, const char*, lo_arg** argv, int,
     for(auto body : tsccfg::node_get_children(the6d, "Body")) {
       for(auto bname : tsccfg::node_get_children(body, "Name")) {
         std::string name(tsccfg::node_get_text(bname));
-        std::lock_guard<std::mutex> lock(mtx);
-        if(rigids.find(name) != rigids.end())
-          TASCAR::add_warning("Rigid " + name +
-                              " was allocated more than once.");
-        rigids[name] = new rigid_t(name, nominal_freq, datatarget, dataprefix,
-                                   uselsl, lslmap);
+      }
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    for(auto the6d : tsccfg::node_get_children(root.e, "The_6D")) {
+      for(auto body : tsccfg::node_get_children(the6d, "Body")) {
+        for(auto bname : tsccfg::node_get_children(body, "Name")) {
+          std::string name(tsccfg::node_get_text(bname));
+          if(rigids.find(name) != rigids.end())
+            TASCAR::add_warning("Rigid " + name +
+                                " was allocated more than once.");
+          rigids[name] = new rigid_t(name, nominal_freq, datatarget, dataprefix,
+                                     uselsl, lslmap);
+        }
       }
     }
   }
@@ -202,10 +204,10 @@ int qualisys_tracker_t::qtm6d(const char* path, const char*, lo_arg** argv, int,
 }
 
 qualisys_tracker_t::qualisys_tracker_t(const sensorplugin_cfg_t& cfg)
-    : sensorplugin_drawing_t(cfg), oscserver("", "auto", "UDP"),
-      last_prepared(gettime())
+    : sensorplugin_drawing_t(cfg), oscserver_qtm("", "auto", "UDP"),
+      last_prepared(std::chrono::steady_clock::now())
 {
-  oscserver.activate();
+  oscserver_qtm.activate();
   GET_ATTRIBUTE(qtmurl, "", "Qualisys Track Manager URL of USC interface");
   GET_ATTRIBUTE(timeout, "s", "Timeout");
   GET_ATTRIBUTE(dataurl, "",
@@ -231,16 +233,21 @@ void qualisys_tracker_t::srv_prepare()
     bool any_visible(false);
     if(mtx.try_lock()) {
       for(auto rigid : rigids) {
-        if(gettime() - rigid.second->last_call < timeout)
+        if(std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         rigid.second->last_call)
+               .count() < timeout)
           any_visible = true;
       }
       mtx.unlock();
-      if((!any_visible) && (gettime() - last_prepared > 5.0)) {
+      if((!any_visible) &&
+         (std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                        last_prepared)
+              .count() > 5.0)) {
         prepare();
       }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    //usleep(50000);
+    // usleep(50000);
   }
 }
 
@@ -250,7 +257,7 @@ void qualisys_tracker_t::prepare()
     release();
   {
     std::lock_guard<std::mutex> lock(mtx);
-    last_prepared = gettime();
+    last_prepared = std::chrono::steady_clock::now();
     for(auto it = rigids.begin(); it != rigids.end(); ++it)
       delete it->second;
     rigids.clear();
@@ -276,6 +283,10 @@ void qualisys_tracker_t::release()
     for(auto it = rigids.begin(); it != rigids.end(); ++it)
       delete it->second;
     rigids.clear();
+    for(auto& lsl : lslmap)
+      if(lsl.second)
+        delete lsl.second;
+    lslmap.clear();
   }
 }
 
@@ -284,7 +295,7 @@ qualisys_tracker_t::~qualisys_tracker_t()
   run_preparethread = false;
   if(preparethread.joinable())
     preparethread.join();
-  oscserver.deactivate();
+  oscserver_qtm.deactivate();
   for(auto& lsl : lslmap)
     if(lsl.second)
       delete lsl.second;
@@ -301,14 +312,14 @@ qualisys_tracker_t::~qualisys_tracker_t()
   }
 }
 
-void qualisys_tracker_t::add_variables(TASCAR::osc_server_t* srv)
+void qualisys_tracker_t::add_variables(TASCAR::osc_server_t*)
 {
-  srv = &oscserver;
-  srv_port = srv->get_srv_port();
-  srv->set_prefix("");
-  srv->add_method("/qtm/cmd_res", "s", &qtmres, this);
-  srv->add_method("/qtm/xml", "s", &qtmxml, this);
-  srv->add_method("", "ffffff", &qtm6d, this);
+  // add variables for the QTM communication to the local server:
+  srv_port = oscserver_qtm.get_srv_port();
+  oscserver_qtm.set_prefix("");
+  oscserver_qtm.add_method("/qtm/cmd_res", "s", &qtmres, this);
+  oscserver_qtm.add_method("/qtm/xml", "s", &qtmxml, this);
+  oscserver_qtm.add_method("", "ffffff", &qtm6d, this);
 }
 
 void qualisys_tracker_t::draw(const Cairo::RefPtr<Cairo::Context>& cr,
@@ -324,7 +335,9 @@ void qualisys_tracker_t::draw(const Cairo::RefPtr<Cairo::Context>& cr,
         cr->move_to(0.05 * width, y * height);
         cr->show_text(it->first);
         cr->stroke();
-        if(gettime() - it->second->last_call < timeout) {
+        if(std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         it->second->last_call)
+               .count() < timeout) {
           // any_visible = true;
           cr->move_to(0.23 * width, y * height);
           char ctmp[256];
