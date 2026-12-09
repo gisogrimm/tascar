@@ -19,18 +19,10 @@
  */
 
 #include "glabsensorplugin.h"
-#include <sys/time.h>
+#include <chrono>
 #include <thread>
 
 using namespace TASCAR;
-
-double gettime()
-{
-  struct timeval tv;
-  memset(&tv, 0, sizeof(timeval));
-  gettimeofday(&tv, NULL);
-  return (double)(tv.tv_sec) + 0.000001 * tv.tv_usec;
-}
 
 class emergencybutton_t : public sensorplugin_drawing_t {
 public:
@@ -42,12 +34,13 @@ public:
   void update(double time);
 
 private:
+  void execute_command(const std::string& cmd, const std::string& warn_msg);
   void service();
   double uptime = 0.0;
   std::thread srv;
-  bool run_service = true;
-  double ltime;
-  bool active = true;
+  std::atomic<bool> run_service = true;
+  std::chrono::steady_clock::time_point ltime;
+  std::atomic<bool> active{true};
   bool prev_active = true;
   double timeout = 1.0;
   std::string on_timeout;
@@ -65,7 +58,7 @@ int osc_update(const char*, const char* types, lo_arg** argv, int argc,
 }
 
 emergencybutton_t::emergencybutton_t(const sensorplugin_cfg_t& cfg)
-    : sensorplugin_drawing_t(cfg), ltime(gettime())
+    : sensorplugin_drawing_t(cfg), ltime(std::chrono::steady_clock::now())
 {
   GET_ATTRIBUTE(timeout, "s", "Timeout after which an emergency is detected");
   GET_ATTRIBUTE(startlock, "s",
@@ -83,25 +76,34 @@ emergencybutton_t::~emergencybutton_t()
   srv.join();
 }
 
+void emergencybutton_t::execute_command(const std::string& cmd,
+                                        const std::string& warn_msg)
+{
+  if(cmd.empty())
+    return;
+  std::thread([this, cmd, warn_msg]() {
+    if(system(cmd.c_str()) < 0) {
+      add_warning(warn_msg);
+    }
+  }).detach();
+}
+
 void emergencybutton_t::service()
 {
-  ltime = gettime() + startlock;
+  ltime = std::chrono::steady_clock::now() +
+          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+              std::chrono::duration<double>(startlock));
   while(run_service) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if((gettime() - ltime > timeout) && active) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    auto now = std::chrono::steady_clock::now();
+    std::chrono::duration<double> diff = now - ltime;
+
+    if(diff.count() > timeout && active) {
       active = false;
-      if(!on_timeout.empty()) {
-        int rv(system(on_timeout.c_str()));
-        if(rv < 0)
-          add_warning("on_timeout command failed.");
-      }
+      execute_command(on_timeout, "on_timeout command failed.");
     }
     if(active && (prev_active == false)) {
-      if(!on_alive.empty()) {
-        int rv(system(on_alive.c_str()));
-        if(rv < 0)
-          add_warning("on_alive command failed.");
-      }
+      execute_command(on_alive, "on_alive command failed.");
     }
     prev_active = active;
   }
@@ -118,7 +120,7 @@ void emergencybutton_t::add_variables(TASCAR::osc_server_t* srv)
 void emergencybutton_t::update(double t)
 {
   uptime = t;
-  ltime = gettime();
+  ltime = std::chrono::steady_clock::now();
   alive();
   active = true;
 }
