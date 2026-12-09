@@ -37,6 +37,7 @@ public:
   virtual void xrun_callback();
 
 private:
+  void execute_critical_command();
   void service();
   std::thread srv;
   std::atomic<bool> run_service = true;
@@ -104,6 +105,19 @@ void jackstatus_t::add_variables(TASCAR::osc_server_t* srv_)
   oscsrv = srv_;
 }
 
+void jackstatus_t::execute_critical_command()
+{
+  if(oncritical.empty()) return;
+  
+  // Launch in a detached thread to avoid blocking the monitoring loop
+  std::thread([this]() {
+    int rv = system(oncritical.c_str());
+    if(rv < 0) {
+      add_warning("oncritical command failed.");
+    }
+  }).detach();
+}
+
 void jackstatus_t::service()
 {
   if(prio > 5) {
@@ -132,11 +146,7 @@ void jackstatus_t::service()
         snprintf(ctmp, 1023, "jack load is above %1.3g%% (%1.3g%%).",
                  criticalload, load);
         add_critical(ctmp);
-        if(!oncritical.empty()) {
-          int rv(system(oncritical.c_str()));
-          if(rv < 0)
-            add_warning("oncritical command failed.");
-        }
+        execute_critical_command();
       } else if(load > warnload) {
         snprintf(ctmp, 1023, "jack load is above %1.3g%% (%1.3g%%).", warnload,
                  load);
@@ -161,11 +171,7 @@ void jackstatus_t::service()
                    "Average xrun frequency is above %1.3g Hz (%1.3g Hz)",
                    maxxrunfreq, f_xrun);
           add_critical(ctmp);
-          if(!oncritical.empty()) {
-            int rv(system(oncritical.c_str()));
-            if(rv < 0)
-              add_warning("oncritical command failed.");
-          }
+          execute_critical_command();
         }
       }
       t_prev = t;
