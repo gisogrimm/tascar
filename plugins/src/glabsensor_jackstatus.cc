@@ -20,24 +20,16 @@
 
 #include "glabsensorplugin.h"
 #include "jackclient.h"
+#include <chrono>
 #include <jack/thread.h>
-#include <sys/time.h>
 #include <thread>
 
 using namespace TASCAR;
 
-double gettime()
-{
-  struct timeval tv;
-  memset(&tv, 0, sizeof(timeval));
-  gettimeofday(&tv, NULL);
-  return (double)(tv.tv_sec) + 0.000001 * tv.tv_usec;
-}
-
 class jackstatus_t : public sensorplugin_base_t, public jackc_t {
 public:
   jackstatus_t(const sensorplugin_cfg_t& cfg);
-  virtual ~jackstatus_t() throw();
+  virtual ~jackstatus_t() noexcept;
   void add_variables(TASCAR::osc_server_t* srv_);
   virtual int process(jack_nframes_t nframes,
                       const std::vector<float*>& inBuffer,
@@ -53,7 +45,7 @@ private:
   uint32_t lxruns = 0;
   double f_xrun = 0.0;
   double maxxrunfreq = 0.1;
-  double t_prev;
+  std::chrono::steady_clock::time_point t_prev;
   double c1 = 0.9;
   int prio = -1;
   std::string oncritical;
@@ -61,12 +53,13 @@ private:
   std::string pathxrun;
   TASCAR::msg_t msg_status;
   TASCAR::msg_t msg_xrun;
-  TASCAR::osc_server_t* oscsrv = nullptr;
+  std::atomic<TASCAR::osc_server_t*> oscsrv = nullptr;
 };
 
 jackstatus_t::jackstatus_t(const sensorplugin_cfg_t& cfg)
     : sensorplugin_base_t(cfg), jackc_t("glabsensor_jackstatus"),
-      t_prev(gettime()), msg_status("/status"), msg_xrun("/xrun")
+      t_prev(std::chrono::steady_clock::now()), msg_status("/status"),
+      msg_xrun("/xrun")
 {
   GET_ATTRIBUTE(warnload, "%", "CPU load threshold to display a warning.");
   GET_ATTRIBUTE(criticalload, "%",
@@ -91,13 +84,15 @@ jackstatus_t::jackstatus_t(const sensorplugin_cfg_t& cfg)
 
 void jackstatus_t::xrun_callback()
 {
-  if(!pathxrun.empty())
-    if(oscsrv) {
-      oscsrv->dispatch_data_message(pathstatus.c_str(), msg_xrun.msg);
+  if(!pathxrun.empty()) {
+    auto srv = oscsrv.load();
+    if(srv) {
+      srv->dispatch_data_message(pathxrun.c_str(), msg_xrun.msg);
     }
+  }
 }
 
-jackstatus_t::~jackstatus_t() throw()
+jackstatus_t::~jackstatus_t() noexcept
 {
   jackc_t::deactivate();
   run_service = false;
@@ -121,13 +116,15 @@ void jackstatus_t::service()
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     // usleep(500000);
     float load(get_cpu_load());
-    if(!pathstatus.empty())
-      if(oscsrv) {
+    if(!pathstatus.empty()) {
+      auto srv = oscsrv.load();
+      if(srv) {
         auto msgargv = lo_message_get_argv(msg_status.msg);
         msgargv[0]->f = load;
         msgargv[1]->f = xruns;
-        oscsrv->dispatch_data_message(pathstatus.c_str(), msg_status.msg);
+        srv->dispatch_data_message(pathstatus.c_str(), msg_status.msg);
       }
+    }
     if((load > warnload) || (load > criticalload)) {
       char ctmp[1024];
       ctmp[1023] = 0;
@@ -152,10 +149,12 @@ void jackstatus_t::service()
       uint32_t cnt(llxruns - lxruns);
       add_warning("xrun detected");
       lxruns = llxruns;
-      double t(gettime());
-      if(t > t_prev) {
+      auto t = std::chrono::steady_clock::now();
+      std::chrono::duration<double> diff = t - t_prev;
+      double delta_t = diff.count();
+      if(delta_t > 0) {
         f_xrun *= c1;
-        f_xrun += (1.0 - c1) * cnt / (t - t_prev);
+        f_xrun += (1.0 - c1) * cnt / delta_t;
         if(f_xrun > maxxrunfreq) {
           char ctmp[1024];
           snprintf(ctmp, 1023,
