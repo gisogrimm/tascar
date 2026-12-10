@@ -136,6 +136,11 @@ blms_proc_t::blms_proc_t(uint32_t irslen, uint32_t chunksize, uint32_t delay,
       fft_u(get_fftlen()), w_Pu(fft_e.s.n_)
 {
   burg_lattice_sections.resize(num_bl_sections);
+  DEBUG(w_e_long.n);
+  DEBUG(w_u_long.n);
+  DEBUG(irslen);
+  DEBUG(chunksize);
+  DEBUG(get_fftlen());
 }
 
 void blms_proc_t::adapt(const TASCAR::wave_t& w_u, const TASCAR::wave_t& w_out,
@@ -183,11 +188,11 @@ void blms_proc_t::adapt(const TASCAR::wave_t& w_u, const TASCAR::wave_t& w_out,
     fft_e.s.b[k] = 0.0f;
   // apply constraints:
   fft_e.execute(fft_e.s);
-  uint32_t n_mid = fft_e.w.n / 2;
-  float scale = TASCAR_PIf / (irslen_ - n_mid);
-  for(uint32_t k = n_mid; k < irslen_ + 1; ++k)
-    fft_e.w[k] *= 0.5 + 0.5 * cos((k - n_mid) * scale);
-  for(uint32_t k = irslen_ + 1; k < fft_e.w.n; ++k)
+  uint32_t n_mid = std::min(fft_e.w.n / 2, irslen_);
+  // float scale = TASCAR_PIf / (irslen_ - n_mid);
+  // for(uint32_t k = n_mid; k < irslen_ + 1; ++k)
+  //   fft_e.w[k] *= 0.5 + 0.5 * cos((k - n_mid) * scale);
+  for(uint32_t k = n_mid; k < fft_e.w.n; ++k)
     fft_e.w[k] = 0.0f;
   fft_e.execute(fft_e.w);
   // scale gradient:
@@ -347,6 +352,7 @@ private:
   uint32_t filterlen_final = 0u;
   // std::vector<TASCAR::wave_t> v_out;
   uint32_t fftlen = 1024u;
+  bool clearfilt = false;
 };
 
 echoc_mod_t::echoc_mod_t(const TASCAR::module_cfg_t& cfg)
@@ -396,6 +402,7 @@ void echoc_mod_t::add_variables(TASCAR::osc_server_t* srv)
   srv->add_method("/connect", "", &echoc_mod_t::osc_connect, this);
   srv->add_bool("/bypass", &bypass);
   srv->add_bool("/adaptive", &adaptive);
+  srv->add_bool_true("/clearfilt", &clearfilt);
   srv->add_float("/mu", &mu, "", "step size coefficient");
   srv->add_float("/fmin", &fmin, "[0,24000]",
                  "Minimum frequency in Hz for bandlimited adaptation");
@@ -543,7 +550,7 @@ void echoc_mod_t::ir_update_from_file_and_truncate()
   flt_hat_H.clear();
   if(n_fragment == 0)
     return;
-  auto fftlen = pow(2.0, ceil(log2(n_fragment + filterlen - 1)));
+  auto fftlen = pow(2.0, ceil(1 + log2(n_fragment + filterlen)));
   filterlen_final = fftlen - n_fragment + 1;
   // load recorded IR:
   float fs = 0;
@@ -694,6 +701,9 @@ int echoc_mod_t::process(jack_nframes_t nframes,
             TASCAR::wave_t w_adapt(nframes, inBuffer[N_in + cout]);
             // flt_hat_H[flt_idx]->adapt(w_u_delayed, w_out, w_adapt, mu,
             // delta);
+            if(clearfilt)
+              flt_hat_H[flt_idx]->H_long.clear();
+
             flt_hat_H[flt_idx]->adapt(
                 w_u_delay1, joutput.v_out[cout], w_adapt, mu, delta, whitening,
                 fftlen * fmin / f_sample, fftlen * fmax / f_sample, maxgain);
@@ -701,6 +711,7 @@ int echoc_mod_t::process(jack_nframes_t nframes,
           ++flt_idx;
         }
       }
+      clearfilt = false;
       lock_filter.unlock();
       if(adaptive) {
         if(lock_send.try_lock()) {
