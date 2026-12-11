@@ -117,6 +117,24 @@ int osc_set_object_orientation(const char*, const char* types, lo_arg** argv,
   return 1;
 }
 
+int osc_set_object_orientation_quaternion(const char*, const char* types, lo_arg** argv,
+                               int argc, lo_message, void* user_data)
+{
+  TASCAR::Scene::object_t* h((TASCAR::Scene::object_t*)user_data);
+  if(h && (argc == 4) && (types[0] == 'f') && (types[1] == 'f') &&
+     (types[2] == 'f') && (types[3] == 'f')) {
+    quaternion_t r;
+    r.w = argv[0]->f;
+    r.x = argv[1]->f;
+    r.y = argv[2]->f;
+    r.z = argv[3]->f;
+
+    h->dorientation = r.to_rotmat();
+    return 0;
+  }
+  return 1;
+}
+
 int osc_route_solo(const char*, const char* types, lo_arg** argv, int argc,
                    lo_message, void* user_data)
 {
@@ -223,6 +241,8 @@ void osc_scene_t::add_object_methods(TASCAR::osc_server_t* srv,
                   "XYZ Translation in m and ZYX Euler angles in degree");
   srv->add_method("/zyxeuler", "fff", osc_set_object_orientation, o, true,
                   false, "", "ZYX Euler angles in degree");
+  srv->add_method("/quaternion", "ffff", osc_set_object_orientation_quaternion, o, true,
+                  false, "", "Quaternion angles, in WXYZ order");
   srv->add_float("/scale", &(o->scale), "", "object scale");
   srv->set_prefix(oldpref);
   srv->unset_variable_owner();
