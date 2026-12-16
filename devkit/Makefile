@@ -25,8 +25,8 @@ include /usr/share/tascar/rules.mk
 
 EXTERNALS=xerces-c
 
-LDLIBS += `pkg-config --libs $(EXTERNALS)`
-CXXFLAGS += `pkg-config --cflags $(EXTERNALS)`
+LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
+CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
 CXXFLAGS += -Wno-unused-parameter
 
 LDLIBS += -ltascar

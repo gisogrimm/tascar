@@ -93,8 +93,8 @@ endif
 
 $(BUILD_GUIOBJECTS): EXTERNALS += gtkmm-3.0
 
-LDLIBS += `pkg-config --libs $(EXTERNALS)`
-CXXFLAGS += `pkg-config --cflags $(EXTERNALS)`
+LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
+CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
 
 LDLIBS += -ldl $(SOFALIB)
 LDFLAGS += -L./

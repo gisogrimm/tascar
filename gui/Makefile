@@ -39,8 +39,8 @@ LDFLAGS += -L../libtascar/build
 CXXFLAGS += -I../libtascar/include -I./src -I../libtascar/build -I./build
 CPPFLAGS += -I../libtascar/include -I./src -I../libtascar/build -I./build
 
-LDLIBS += `pkg-config --libs $(EXTERNALS)`
-CXXFLAGS += `pkg-config --cflags $(EXTERNALS)`
+LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
+CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
 
 bin: $(BINFILES)
 

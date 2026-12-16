@@ -125,8 +125,8 @@ CXXFLAGS += -DTASCARVERSION="\"$(TASCARVERSION)\""
 CXXFLAGS += -fpic
 EXTERNALS = jack xerces-c liblo sndfile fftw3f samplerate
 
-LDLIBS += `pkg-config --libs $(EXTERNALS)`
-CXXFLAGS += `pkg-config --cflags $(EXTERNALS)`
+LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
+CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
 
 LDLIBS += -ldl $(TASCARLIB)
 
