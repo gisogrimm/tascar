@@ -83,13 +83,13 @@ jobs:
             arch: arm64
             msystem: CLANGARM64
 
-          # # macOS ARM (latest)
-          # - name: macos-arm64
-          #   runs_on: macos-latest
-          #   # Container for building for a different OS than the runner's OS.
-          #   job_container: ""
-          #   shell: bash
-          #   use_bundled_libmysofa: MAY_USE
+          # macOS ARM (latest)
+          - name: macos-arm64
+            runs_on: macos-latest
+            # Container for building for a different OS than the runner's OS.
+            job_container: ""
+            shell: bash
+            use_bundled_libmysofa: MAY_USE
 
     runs-on: ${{ matrix.runs_on }}
     defaults:
@@ -160,10 +160,7 @@ jobs:
           brew install xerces-c libltc libmatio cunit mosquitto nlohmann-json
           brew install glibmm gtkmm3 gtksourceviewmm3 adwaita-icon-theme
           brew install jpeg
-          ls -al /opt/homebrew/Cellar/lsl
-          brew --prefix lsl
-          ls -al $(brew --prefix lsl)
-          ls -al /opt/homebrew/Cellar/lsl/*/
+
 
       # Clone the repository after git has been installed in the container
       - name: Checkout
