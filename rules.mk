@@ -9,7 +9,9 @@ LDLIBS += $(addprefix -L,$(realpath ../external_libs/$(BUILD_DIR)/lib64) $(realp
 endif
 LDFLAGS += $(LDCOVFLAGS)
 
-LDFLAGS += -fopenmp
+ifneq ($(UNAME_S),Darwin)
+  LDFLAGS += -fopenmp
+endif
 
 build: build/.directory
 

@@ -22,9 +22,14 @@ ifeq "x$(ARCH)" "xx86_64"
 endif
 
 CXXFLAGS += -Wall -Wextra -Wdeprecated-declarations -Wno-psabi -std=c++17 -pthread	\
--ggdb -fno-finite-math-only -Wno-psabi -fopenmp
+-ggdb -fno-finite-math-only -Wno-psabi
 # -Wconversion
 # -Werror
+
+# OpenMP is not supported by default on macOS (Apple Clang)
+ifneq ($(UNAME_S),Darwin)
+  CXXFLAGS += -fopenmp
+endif
 
 ifeq ($(OS),Windows_NT)
   DLLEXT=.dll

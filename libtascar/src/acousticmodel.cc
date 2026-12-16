@@ -433,7 +433,9 @@ void world_t::process(const TASCAR::transport_t& tp, bool use_openmp)
   if(use_openmp) {
 // The 'reduction(+:local_active_point)' creates private copies for each thread
 // and sums them into the original variable at the end of the loop.
+#if defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic) reduction(+ : local_active_point)
+#endif
     for(int i = 0; i < (int)receivergraphs.size(); ++i) {
       receivergraphs[i]->process(tp);
       local_active_point += receivergraphs[i]->get_active_pointsource();
