@@ -154,8 +154,10 @@ jobs:
         if: startsWith(matrix.name, 'macos')
         run: |
           set -eux
+          brew tap labstreaminglayer/tap
+          brew trust labstreaminglayer/tap
           brew install pkgconfig coreutils
-          brew install labstreaminglayer/tap/lsl@1dfc026f9
+          brew install lsl
           brew install jack liblo libsndfile eigen boost gsl fftw libsamplerate
           brew install xerces-c libltc libmatio cunit mosquitto nlohmann-json
           brew install glibmm gtkmm3 gtksourceviewmm3 adwaita-icon-theme
