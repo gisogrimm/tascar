@@ -10,3 +10,4 @@
 "plugins/build/glabsensor_trackir.so","usr/lib/"
 "plugins/build/tascar_glabsensors.so","usr/lib/"
 "plugins/build/tascar_qualisystracker.so","usr/lib/"
+"copyright","usr/share/doc/tascarglabsensors/"

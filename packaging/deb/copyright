@@ -1,0 +1,48 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TASCAR
+Upstream-Contact: Giso Grimm <g.grimm@uni-oldenburg.de>
+Source: https://github.com/gisogrimm/tascar
+
+Files: *
+Copyright: 2014-2026 Giso Grimm
+ 2021 Hörzentrum Oldenburg
+ 2015-2016 Gerard Llorach
+ 2020-2021 Fenja Schwark
+ 2025 Thirsa Huisman
+ 2021 delude88
+License: GPL-3.0-or-later
+ TASCAR is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ TASCAR is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ for more details.
+ .
+ You should have received a copy of the GNU General Public License
+ along with TASCAR.  If not, see <https://www.gnu.org/licenses/>.
+ .
+ The full text of the GNU General Public License version 3 is shipped
+ as /usr/share/doc/libtascar/LICENSE, and is available in
+ /usr/share/common-licenses/GPL-3 on Debian systems.
+
+Files: scripts/netutil-1.0.0.jar
+ scripts/netutil-1.0.0.jar.LICENSE
+Copyright: 2004-2008 the netutil authors
+License: LGPL-2.1-or-later
+ The full license text is shipped as
+ scripts/netutil-1.0.0.jar.LICENSE and installed to
+ /usr/share/tascar/matlab/netutil-1.0.0.jar.LICENSE.
+
+Files: manual/examples/sounds/*
+Copyright: 2015-2026 Giso Grimm
+License: CC-BY-SA-3.0
+ The license of each sound file is documented in the accompanying
+ .license files installed to /usr/share/tascar/examples/sounds/.
+
+Files: doc/html/search/search.js
+Copyright: 1997-2020 Dimitri van Heesch
+License: MIT
+ Doxygen-generated search script.

@@ -177,3 +177,4 @@
 "scripts/tascar_findmissing","usr/bin/"
 "scripts/tascar_testrtprio","usr/bin/"
 "scripts/tascarctl.touchosc","usr/share/tascar/"
+"copyright","usr/share/doc/tascarcli/"
