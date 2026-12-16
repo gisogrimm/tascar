@@ -30,7 +30,8 @@ AUDIOPLUGINS = delay dummy gate hannenv identity lipsync		\
   level2osc const noise loopmachine pos2osc gain sndfileasync		\
   addchannel tubesim spkcalib sessiontime flanger timestamp		\
   burglatticelpc fence transportramp allpass bandlevel2osc level2hsv	\
-  ringmodulator reclevelanalyzer pareq4band sawtooth lpcresidual
+  ringmodulator reclevelanalyzer pareq4band sawtooth lpcresidual	\
+  zitasend zitareceive
 
 MASKPLUGINS = fig8 multibeam sampledgain
 
