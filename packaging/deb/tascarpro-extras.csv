@@ -4,4 +4,4 @@
 "plugins/build/tascar_granularsynth.so","usr/lib/"
 "plugins/build/tascar_mpu6050track.so","usr/lib/"
 "plugins/build/tascarreceiver_hoa2d_fuma_hos.so","usr/lib/"
-"copyright","usr/share/doc/tascarpro-extras/"
+"packaging/deb/copyright","usr/share/doc/tascarpro-extras/"
