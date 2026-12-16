@@ -26,11 +26,6 @@ CXXFLAGS += -Wall -Wextra -Wdeprecated-declarations -Wno-psabi -std=c++17 -pthre
 # -Wconversion
 # -Werror
 
-# OpenMP is not supported by default on macOS (Apple Clang)
-ifneq ($(UNAME_S),Darwin)
-  CXXFLAGS += -fopenmp
-endif
-
 ifeq ($(OS),Windows_NT)
   DLLEXT=.dll
 else
@@ -48,7 +43,7 @@ endif
 ifeq "$(ARCH)" "x86_64"
   CXXFLAGS += -msse -msse2 -mfpmath=sse
   ifneq "$(UNAME_S)" "Darwin"
-    CXXFLAGS += -ffast-math
+    CXXFLAGS += -ffast-math -fopenmp
   endif
 endif
 

@@ -9,10 +9,6 @@ LDLIBS += $(addprefix -L,$(realpath ../external_libs/$(BUILD_DIR)/lib64) $(realp
 endif
 LDFLAGS += $(LDCOVFLAGS)
 
-ifneq ($(UNAME_S),Darwin)
-  LDFLAGS += -fopenmp
-endif
-
 build: build/.directory
 
 %/.directory:
@@ -64,6 +60,10 @@ LSLCFLAGS = -I$(LSL_PREFIX)/Frameworks/lsl.framework/Headers
 LSLLIBS = -F$(LSL_PREFIX)/Frameworks/ -framework lsl
 CXXFLAGS += $(LSLCFLAGS)
 endif
+endif
+
+ifneq ($(UNAME_S),Darwin)
+  LDFLAGS += -fopenmp
 endif
 
 ifeq ($(USE_SYSTEM_LIBS),1)
