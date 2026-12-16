@@ -7,7 +7,7 @@
  */
 /* License (GPL)
  *
- * Copyright (C) 2018  Giso Grimm
+ * Copyright (C) 2018, 2026  Giso Grimm
  *
  * This program is free software; you can redistribute it and/ or
  * modify it under the terms of the GNU General Public License as
@@ -67,16 +67,15 @@ template <class T> void make_friendly_number_limited(T& x)
 
 namespace TASCAR {
 
-  inline bool is_denormal(const double& a)
+  inline bool is_denormal(double a)
   {
-    return !((a < 1.0) || (a > 0.0));
+    return std::fpclassify(a) == FP_SUBNORMAL;
   }
 
-  inline bool is_denormal(const float& a)
+  inline bool is_denormal(float a)
   {
-    return !((a < 1.0f) || (a > 0.0f));
+    return std::fpclassify(a) == FP_SUBNORMAL;
   }
-
   /// Generate random number between 0 and 1
   double drand();
 
