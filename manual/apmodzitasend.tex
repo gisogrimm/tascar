@@ -1,0 +1,25 @@
+This plugin sends multichannel audio over an IP network, using the
+wire format of the zita-njbridge tools. It is a port of the JACK
+client zita-j2n by Fons Adriaensen
+(\url{http://kokkinizita.linuxaudio.org}), the original author and
+copyright holder of the zita-njbridge code (GNU GPL v3 or later)
+which is used by this plugin.
+%
+The network protocol is unchanged, i.e., audio can be sent to a
+standalone zita-n2j receiver, and a standalone zita-j2n sender can
+feed the companion plugin \indapmod[zitareceive]{zitareceive}.
+
+The audio signal itself is not modified, it is only transmitted to
+the destination address and port specified by the attributes
+\attr{addr} and \attr{port}, either unicast or multicast.
+%
+A separate network thread performs the actual transmission, the audio
+data is handed over via a lock-free queue.
+%
+If the transmit queue is full, for example in case of network
+congestion, the affected period is dropped, and the receiver fills
+the gap with silence.
+
+\input{tabzitasend.tex}
+
+\input{oscdoc_tascar_ap_zitasend.tex}

@@ -1,0 +1,24 @@
+This plugin receives multichannel audio over an IP network, using the
+wire format of the zita-njbridge tools, and renders it at the session
+sample rate by adaptive resampling. It is a port of the JACK client
+zita-n2j by Fons Adriaensen
+(\url{http://kokkinizita.linuxaudio.org}), the original author and
+copyright holder of the zita-njbridge and zita-resampler code (GNU
+GPL v3 or later) which is used by this plugin.
+%
+The network protocol is unchanged, i.e., audio can be received from a
+standalone zita-j2n sender, and a standalone zita-n2j receiver can be
+fed by the companion plugin \indapmod[zitasend]{zitasend}.
+
+A network thread receives the UDP packets, replaces lost frames by
+silence, and tracks the timing of the sender.
+%
+In the audio callback, a variable resampler converts the sender
+stream to the session sample rate and absorbs the network jitter.
+%
+The received audio replaces the content of the audio chunk, i.e., the
+plugin should be placed where its output is the desired signal.
+
+\input{tabzitareceive.tex}
+
+\input{oscdoc_tascar_ap_zitareceive.tex}

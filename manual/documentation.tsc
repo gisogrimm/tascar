@@ -54,6 +54,8 @@
           </spkcalib>
           <transportramp/>
           <level2hsv/>
+	  <zitasend/>
+	  <zitareceive/>
         </plugins>
       </sound>
       <sound type="cardioidmod"/>
