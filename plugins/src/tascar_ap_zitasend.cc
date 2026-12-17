@@ -62,7 +62,7 @@ private:
   zitanjb::Lfq_packdata* packq = nullptr;
   zitanjb::Lfq_timedata* timeq = nullptr;
   zitanjb::Sockaddr dest;
-  int sockfd = -1;
+  zitanjb::sockfd_t sockfd = zitanjb::sock_invalid;
   int sform = zitanjb::Netdata::FM_24BIT;
   int psize = 0;
   int pper = 0;
@@ -163,7 +163,7 @@ void zita_j2n_t::configure()
       TASCAR::add_warning("zita_j2n: \"iface\" is ignored for unicast.");
     sockfd = zitanjb::sock_open_dgram(&dest, nullptr);
   }
-  if(sockfd < 0)
+  if(sockfd == zitanjb::sock_invalid)
     throw TASCAR::ErrMsg("zita_j2n: failed to open network socket.");
   psize = mtu - ((dest.family() == AF_INET6) ? 48 : 28);
   pper = zitanjb::Netdata::packetsperperiod(psize, bsize, sform, nchan_tx);
@@ -205,9 +205,9 @@ void zita_j2n_t::cleanup()
   packq = nullptr;
   delete timeq;
   timeq = nullptr;
-  if(sockfd >= 0) {
+  if(sockfd != zitanjb::sock_invalid) {
     zitanjb::sock_close(sockfd);
-    sockfd = -1;
+    sockfd = zitanjb::sock_invalid;
   }
 }
 

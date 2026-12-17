@@ -244,7 +244,7 @@ void zita_n2j_t::configure()
                          "\".");
   Arx.set_port(port);
   netrx.set_addr(Arx, iface.c_str());
-  if(netrx.open_socket() < 0)
+  if(netrx.open_socket() == zitanjb::sock_invalid)
     throw TASCAR::ErrMsg("zita_n2j: failed to open network socket.");
   if(netrx.start(audioq, commq, timeq, chlist, prio)) {
     cleanup();

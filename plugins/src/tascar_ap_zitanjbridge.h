@@ -23,8 +23,9 @@
  *   via atomics.
  * - The transmit thread sends periodic keep-alive descriptor packets
  *   using a semaphore with timeout.
- * - POSIX only (Linux and macOS); the Windows support of the ov-client
- *   fork of zita-njbridge is not carried over.
+ * - Runs on Linux, macOS, and Windows (MSYS2/MinGW toolchain). On
+ *   Windows the Winsock2 API is used, and the requested POSIX
+ *   real-time scheduling is replaced by a best-effort thread priority.
  *
  * The network protocol is unchanged, so the plugins are wire-compatible
  * with the standalone zita-j2n and zita-n2j tools.
@@ -39,25 +40,62 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <vector>
 
+#ifdef _WIN32
+// Winsock2 must be included before windows.h (same requirement as in
+// libtascar). If the build system does not define the Windows feature
+// level, request Windows 8, so that GetSystemTimePreciseAsFileTime()
+// and the IP helper API are declared.
+#ifdef _WINDOWS_
+#define ZITANJB_WINDOWS_H_PREINCLUDED
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#define ZITANJB_WINNT_FALLBACK
+#endif
+#ifndef WINVER
+#define WINVER 0x0602
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <iphlpapi.h>
+// <sched.h> may not be present; only the policy values are needed.
+#ifndef SCHED_FIFO
+#define SCHED_FIFO 1
+#endif
+#ifndef SCHED_RR
+#define SCHED_RR 2
+#endif
+#else
 #include <arpa/inet.h>
 #include <errno.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <pthread.h>
 #include <semaphore.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/types.h>
-#include <time.h>
 #include <unistd.h>
+#endif
+#include <pthread.h>
+#include <time.h>
 
 // The float sample format stores samples in network byte order. Like the
 // original code running on little-endian hosts, the conversion below
@@ -67,6 +105,31 @@
 #endif
 
 namespace zitanjb {
+
+#ifdef _WIN32
+  /** Socket handle type (SOCKET on Windows, file descriptor elsewhere). */
+  typedef SOCKET sockfd_t;
+  /** Value of an invalid socket handle. */
+  constexpr sockfd_t sock_invalid = INVALID_SOCKET;
+#else
+  typedef int sockfd_t;
+  constexpr sockfd_t sock_invalid = -1;
+#endif
+
+#ifdef _WIN32
+  // Initialize Winsock once per plugin library. WSAStartup() is
+  // reference-counted, so this coexists with the initialization done
+  // by libtascar or liblo.
+  struct winsock_init_t {
+    winsock_init_t()
+    {
+      WSADATA wsa;
+      WSAStartup(MAKEWORD(2, 2), &wsa);
+    }
+    ~winsock_init_t() { WSACleanup(); }
+  };
+  inline winsock_init_t winsock_init_instance;
+#endif
 
   /** Monotonic wall-clock time in seconds (replaces jack_get_time()). */
   inline double tnow()
@@ -83,20 +146,46 @@ namespace zitanjb {
   /** NTP timestamp, from zita-njbridge timers.h. */
   inline void tntp_now(uint32_t* secs, uint32_t* frac, double dt = 0.0)
   {
+#ifdef _WIN32
+    // Replaces gettimeofday(): system time in 100 ns units since
+    // 1601-01-01, converted to Unix epoch seconds. The precise variant
+    // is only used if it is known to be declared (it needs the
+    // Windows 8 feature level at the time windows.h was included).
+    FILETIME ft;
+#if defined(ZITANJB_WINDOWS_H_PREINCLUDED) && defined(ZITANJB_WINNT_FALLBACK)
+    GetSystemTimeAsFileTime(&ft);
+#elif defined(_WIN32_WINNT) && (_WIN32_WINNT < 0x0602)
+    GetSystemTimeAsFileTime(&ft);
+#else
+    GetSystemTimePreciseAsFileTime(&ft);
+#endif
+    uint64_t t = (((uint64_t)ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    // Seconds and fraction of a second since the Unix epoch (1970).
+    int64_t secs1970 = (int64_t)(t / 10000000ULL) - 11644473600LL;
+    double f = 1e-7 * (double)(t % 10000000ULL) + dt;
+    int32_t s = (int32_t)floor(f);
+    *frac = (uint32_t)ldexp(f - s, 32);
+    *secs = (uint32_t)((uint64_t)secs1970 + 0x83AA7E80 + (uint64_t)(int64_t)s);
+#else
     struct timeval T;
     gettimeofday(&T, 0);
     double f = 1e-6 * T.tv_usec + dt;
     int32_t s = (int32_t)floor(f);
     *frac = (uint32_t)ldexp(f - s, 32);
     *secs = T.tv_sec + 0x83AA7E80 + s;
+#endif
   }
 
   inline void msleep(int ms)
   {
+#ifdef _WIN32
+    Sleep(ms);
+#else
     struct timespec ts;
     ts.tv_sec = ms / 1000;
     ts.tv_nsec = (ms % 1000) * 1000000L;
     nanosleep(&ts, nullptr);
+#endif
   }
 
   /**
@@ -542,8 +631,9 @@ namespace zitanjb {
      On Linux a POSIX semaphore is used (sem_post is safe to call from the
      audio callback). On macOS, which lacks sem_timedwait(), the original
      zita-njbridge emulation with mutex and condition variable is used.
+     On Windows, standard C++ mutex and condition variable are used.
    */
-#ifdef __APPLE__
+#if defined(__APPLE__)
   class Pxsema {
   public:
     Pxsema() : _count(0)
@@ -599,6 +689,40 @@ namespace zitanjb {
     pthread_mutex_t _mutex;
     pthread_cond_t _cond;
   };
+#elif defined(_WIN32)
+  class Pxsema {
+  public:
+    Pxsema() : _count(0) {}
+    Pxsema(const Pxsema&) = delete;
+    Pxsema& operator=(const Pxsema&) = delete;
+    void post()
+    {
+      std::lock_guard<std::mutex> lock(_mutex);
+      if(_count++ == 0) _cond.notify_one();
+    }
+    void wait()
+    {
+      std::unique_lock<std::mutex> lock(_mutex);
+      while(_count < 1) _cond.wait(lock);
+      _count--;
+    }
+    bool timedwait(double sec)
+    {
+      std::unique_lock<std::mutex> lock(_mutex);
+      bool got = _cond.wait_for(lock, std::chrono::duration<double>(sec),
+                                [this]() { return _count >= 1; });
+      if((!got) && (_count >= 1))
+        got = true;  // Raced with a concurrent post().
+      if(got)
+        _count--;
+      return got;
+    }
+
+  private:
+    int _count;
+    std::mutex _mutex;
+    std::condition_variable _cond;
+  };
 #else
   class Pxsema {
   public:
@@ -638,7 +762,9 @@ namespace zitanjb {
      \brief POSIX thread with optional real-time scheduling.
 
      If real-time scheduling is requested but not permitted, the thread
-     is started with default scheduling instead.
+     is started with default scheduling instead. On Windows, which does
+     not implement POSIX real-time scheduling, a best-effort increased
+     thread priority is applied instead.
    */
   class Thread {
   public:
@@ -646,6 +772,19 @@ namespace zitanjb {
     virtual void thr_main() = 0;
     bool thr_start(int policy, int priority, size_t stacksize = 0)
     {
+#ifdef _WIN32
+      // Windows has no POSIX real-time scheduling. Remember the
+      // request and apply a best-effort thread priority instead.
+      _rt_requested =
+          ((policy == SCHED_FIFO) || (policy == SCHED_RR)) && (priority > 0);
+      pthread_attr_t attr;
+      pthread_attr_init(&attr);
+      if(stacksize > 0) pthread_attr_setstacksize(&attr, stacksize);
+      int rv = pthread_create(&_tid, &attr, _entry, this);
+      pthread_attr_destroy(&attr);
+      _running = (rv == 0);
+      return _running;
+#else
       pthread_attr_t attr;
       pthread_attr_init(&attr);
       if(stacksize > 0) pthread_attr_setstacksize(&attr, stacksize);
@@ -668,6 +807,7 @@ namespace zitanjb {
       pthread_attr_destroy(&attr);
       _running = (rv == 0);
       return _running;
+#endif
     }
     void thr_join()
     {
@@ -681,11 +821,18 @@ namespace zitanjb {
   private:
     static void* _entry(void* arg)
     {
+#ifdef _WIN32
+      if(static_cast<Thread*>(arg)->_rt_requested)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#endif
       static_cast<Thread*>(arg)->thr_main();
       return nullptr;
     }
     pthread_t _tid;
     bool _running = false;
+#ifdef _WIN32
+    bool _rt_requested = false;
+#endif
   };
 
   /**
@@ -779,7 +926,49 @@ namespace zitanjb {
     char _data[sizeof(sockaddr_storage)];
   };
 
-  /** Resolve an interface name to its IPv4 address. */
+  /** Resolve an interface name to its IPv4 address. On Windows, the
+   *  adapter name or the friendly name of the adapter is matched. */
+#ifdef _WIN32
+  inline bool get_iface_addr(const char* iface, struct in_addr* a)
+  {
+    // Replaces getifaddrs(): enumerate the IPv4 adapters of the system.
+    ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                  GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG bufsize = 15 * 1024;
+    std::vector<char> buffer(bufsize);
+    PIP_ADAPTER_ADDRESSES aa = (PIP_ADAPTER_ADDRESSES)buffer.data();
+    ULONG rv = GetAdaptersAddresses(AF_INET, flags, nullptr, aa, &bufsize);
+    if(rv == ERROR_BUFFER_OVERFLOW) {
+      buffer.resize(bufsize);
+      aa = (PIP_ADAPTER_ADDRESSES)buffer.data();
+      rv = GetAdaptersAddresses(AF_INET, flags, nullptr, aa, &bufsize);
+    }
+    if(rv != NO_ERROR) return false;
+    for(IP_ADAPTER_ADDRESSES* p = aa; p; p = p->Next) {
+      bool match = false;
+      if(p->AdapterName && (strcmp(p->AdapterName, iface) == 0))
+        match = true;
+      if((!match) && p->FriendlyName) {
+        char friendly[256];
+        int n = WideCharToMultiByte(CP_UTF8, 0, p->FriendlyName, -1, friendly,
+                                    sizeof(friendly), nullptr, nullptr);
+        if((n > 0) && (strcmp(friendly, iface) == 0))
+          match = true;
+      }
+      if(match) {
+        for(IP_ADAPTER_UNICAST_ADDRESS* u = p->FirstUnicastAddress; u;
+            u = u->Next) {
+          if(u->Address.lpSockaddr &&
+             (u->Address.lpSockaddr->sa_family == AF_INET)) {
+            *a = ((sockaddr_in*)u->Address.lpSockaddr)->sin_addr;
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+#else
   inline bool get_iface_addr(const char* iface, struct in_addr* a)
   {
     struct ifaddrs* ifap = nullptr;
@@ -796,25 +985,76 @@ namespace zitanjb {
     freeifaddrs(ifap);
     return ok;
   }
+#endif
+
+  /** Resolve an interface name to an interface index, for IPv6
+   *  multicast. Returns 0 if the interface was not found. */
+  inline unsigned int get_iface_index(const char* iface)
+  {
+#ifdef _WIN32
+    // Replaces if_nametoindex(): enumerate the adapters of the system.
+    if((!iface) || (!*iface)) return 0;
+    ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                  GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_UNICAST;
+    ULONG bufsize = 15 * 1024;
+    std::vector<char> buffer(bufsize);
+    PIP_ADAPTER_ADDRESSES aa = (PIP_ADAPTER_ADDRESSES)buffer.data();
+    ULONG rv = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, aa, &bufsize);
+    if(rv == ERROR_BUFFER_OVERFLOW) {
+      buffer.resize(bufsize);
+      aa = (PIP_ADAPTER_ADDRESSES)buffer.data();
+      rv = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, aa, &bufsize);
+    }
+    if(rv != NO_ERROR) return 0;
+    for(IP_ADAPTER_ADDRESSES* p = aa; p; p = p->Next) {
+      bool match = false;
+      if(p->AdapterName && (strcmp(p->AdapterName, iface) == 0))
+        match = true;
+      if((!match) && p->FriendlyName) {
+        char friendly[256];
+        int n = WideCharToMultiByte(CP_UTF8, 0, p->FriendlyName, -1, friendly,
+                                    sizeof(friendly), nullptr, nullptr);
+        if((n > 0) && (strcmp(friendly, iface) == 0))
+          match = true;
+      }
+      if(match)
+        return (p->Ipv6IfIndex != 0) ? (unsigned int)p->Ipv6IfIndex
+                                     : (unsigned int)p->IfIndex;
+    }
+    return 0;
+#else
+    return if_nametoindex(iface);
+#endif
+  }
+
+  /** Close a socket (closesocket() on Windows, close() elsewhere). */
+  inline int sock_close(sockfd_t fd)
+  {
+#ifdef _WIN32
+    return closesocket(fd);
+#else
+    return ::close(fd);
+#endif
+  }
 
   /** Open a datagram socket, optionally binding to local and/or
    *  connecting to a remote address. */
-  inline int sock_open_dgram(Sockaddr* remote, Sockaddr* local)
+  inline sockfd_t sock_open_dgram(Sockaddr* remote, Sockaddr* local)
   {
     int fam = AF_UNSPEC;
     if(local)
       fam = local->family();
     else if(remote)
       fam = remote->family();
-    int fd = socket(fam, SOCK_DGRAM, 0);
-    if(fd < 0) return -1;
+    sockfd_t fd = socket(fam, SOCK_DGRAM, 0);
+    if(fd == sock_invalid) return sock_invalid;
     if(local && bind(fd, local->sa_ptr(), local->sa_len())) {
-      ::close(fd);
-      return -1;
+      sock_close(fd);
+      return sock_invalid;
     }
     if(remote && connect(fd, remote->sa_ptr(), remote->sa_len())) {
-      ::close(fd);
-      return -1;
+      sock_close(fd);
+      return sock_invalid;
     }
     return fd;
   }
@@ -822,57 +1062,59 @@ namespace zitanjb {
   /** Open a connected datagram socket for sending to a multicast
    *  group. The interface is given by name (or by dotted IP address for
    *  IPv4). */
-  inline int sock_open_mcsend(Sockaddr* addr, const char* iface, int loop,
-                              int hops)
+  inline sockfd_t sock_open_mcsend(Sockaddr* addr, const char* iface, int loop,
+                                   int hops)
   {
-    int fd = socket(addr->family(), SOCK_DGRAM, 0);
-    if(fd < 0) return -1;
+    sockfd_t fd = socket(addr->family(), SOCK_DGRAM, 0);
+    if(fd == sock_invalid) return sock_invalid;
     if(addr->family() == AF_INET) {
       struct in_addr ifaddr;
       ifaddr.s_addr = INADDR_ANY;
       if(iface && *iface) {
         if(inet_pton(AF_INET, iface, &ifaddr) != 1 &&
            !get_iface_addr(iface, &ifaddr)) {
-          ::close(fd);
-          return -1;
+          sock_close(fd);
+          return sock_invalid;
         }
-        setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &ifaddr, sizeof(ifaddr));
+        setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (const char*)&ifaddr,
+                   sizeof(ifaddr));
       }
       unsigned char l = loop ? 1 : 0;
-      setsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, &l, 1);
+      setsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, (const char*)&l, 1);
       unsigned char h = (unsigned char)hops;
-      setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, &h, 1);
+      setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, (const char*)&h, 1);
     } else if(addr->family() == AF_INET6) {
       unsigned int ifidx = 0;
       if(iface && *iface) {
-        ifidx = if_nametoindex(iface);
+        ifidx = get_iface_index(iface);
         if(ifidx == 0) {
-          ::close(fd);
-          return -1;
+          sock_close(fd);
+          return sock_invalid;
         }
-        setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &ifidx,
+        setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, (const char*)&ifidx,
                    sizeof(ifidx));
       }
       unsigned char l = loop ? 1 : 0;
-      setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, &l, 1);
+      setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, (const char*)&l, 1);
       int h = hops;
-      setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &h, sizeof(h));
+      setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, (const char*)&h,
+                 sizeof(h));
     }
     if(connect(fd, addr->sa_ptr(), addr->sa_len())) {
-      ::close(fd);
-      return -1;
+      sock_close(fd);
+      return sock_invalid;
     }
     return fd;
   }
 
   /** Open a datagram socket bound to the port of a multicast group and
    *  join the group on the given interface. */
-  inline int sock_open_mcrecv(Sockaddr* addr, const char* iface)
+  inline sockfd_t sock_open_mcrecv(Sockaddr* addr, const char* iface)
   {
-    int fd = socket(addr->family(), SOCK_DGRAM, 0);
-    if(fd < 0) return -1;
+    sockfd_t fd = socket(addr->family(), SOCK_DGRAM, 0);
+    if(fd == sock_invalid) return sock_invalid;
     int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
     // Bind to "any":port, then join the group.
     Sockaddr b(*addr);
     if(b.family() == AF_INET)
@@ -880,53 +1122,69 @@ namespace zitanjb {
     else if(b.family() == AF_INET6)
       ((sockaddr_in6*)b.sa_ptr())->sin6_addr = in6addr_any;
     if(bind(fd, b.sa_ptr(), b.sa_len())) {
-      ::close(fd);
-      return -1;
+      sock_close(fd);
+      return sock_invalid;
     }
     if(b.family() == AF_INET) {
       struct ip_mreq mreq;
       mreq.imr_multiaddr = ((sockaddr_in*)addr->sa_ptr())->sin_addr;
       if(iface && *iface) {
         if(!get_iface_addr(iface, &mreq.imr_interface)) {
-          ::close(fd);
-          return -1;
+          sock_close(fd);
+          return sock_invalid;
         }
       } else {
         mreq.imr_interface.s_addr = INADDR_ANY;
       }
-      if(setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq))) {
-        ::close(fd);
-        return -1;
+      if(setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, (const char*)&mreq,
+                    sizeof(mreq))) {
+        sock_close(fd);
+        return sock_invalid;
       }
     } else if(b.family() == AF_INET6) {
       struct ipv6_mreq mreq;
       mreq.ipv6mr_multiaddr = ((sockaddr_in6*)addr->sa_ptr())->sin6_addr;
       mreq.ipv6mr_interface = 0;
       if(iface && *iface) {
-        mreq.ipv6mr_interface = if_nametoindex(iface);
+        mreq.ipv6mr_interface = get_iface_index(iface);
         if(mreq.ipv6mr_interface == 0) {
-          ::close(fd);
-          return -1;
+          sock_close(fd);
+          return sock_invalid;
         }
       }
-      if(setsockopt(fd, IPPROTO_IPV6, IPV6_JOIN_GROUP, &mreq,
+      if(setsockopt(fd, IPPROTO_IPV6, IPV6_JOIN_GROUP, (const char*)&mreq,
                     sizeof(mreq))) {
-        ::close(fd);
-        return -1;
+        sock_close(fd);
+        return sock_invalid;
       }
     }
     return fd;
   }
 
   /** Receive a datagram, storing the sender address if requested. */
-  inline int sock_recvfm(int fd, void* data, size_t size, Sockaddr* addr)
+  inline int sock_recvfm(sockfd_t fd, void* data, size_t size, Sockaddr* addr)
   {
     socklen_t slen = sizeof(sockaddr_storage);
-    return recvfrom(fd, data, size, 0, addr ? addr->sa_ptr() : nullptr,
-                    addr ? &slen : nullptr);
+    return (int)recvfrom(fd, (char*)data, (int)size, 0,
+                         addr ? addr->sa_ptr() : nullptr,
+                         addr ? &slen : nullptr);
   }
 
-  inline int sock_close(int fd) { return ::close(fd); }
+  /** Wait until the socket has data available, or until the timeout
+   *  (in seconds) expires. Returns true if data can be received. Used
+   *  to make blocking receives interruptible: shutdown() does not
+   *  unblock a connectionless socket on all platforms (e.g. on
+   *  Windows), so the receive threads poll with a timeout. */
+  inline bool sock_wait_readable(sockfd_t fd, double sec)
+  {
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(fd, &fds);
+    struct timeval tv;
+    tv.tv_sec = (long)floor(sec);
+    tv.tv_usec = (long)((sec - floor(sec)) * 1e6);
+    return select((int)fd + 1, &fds, nullptr, nullptr, &tv) > 0;
+  }
 
   /**
      \brief Network transmit thread, ported from zita-njbridge nettx.cc.
@@ -944,7 +1202,7 @@ namespace zitanjb {
     Nettx() {}
 
     int start(Lfq_packdata* packq, Lfq_timedata* timeq, Netdata* descpack,
-              int sockfd, int rtprio)
+              sockfd_t sockfd, int rtprio)
     {
       _packq = packq;
       _timeq = timeq;
@@ -1012,7 +1270,7 @@ namespace zitanjb {
     Lfq_packdata* _packq = nullptr;
     Lfq_timedata* _timeq = nullptr;
     Netdata* _descpack = nullptr;
-    int _sockfd = -1;
+    sockfd_t _sockfd = sock_invalid;
     std::atomic<bool> _stop{false};
     Pxsema _sema;
   };
@@ -1061,9 +1319,9 @@ namespace zitanjb {
 
     /** Open the socket. Called by the plugin before start(); the thread
      *  reopens the socket itself when a session ends. */
-    int open_socket()
+    sockfd_t open_socket()
     {
-      if(_sockfd >= 0) return _sockfd;
+      if(_sockfd != sock_invalid) return _sockfd;
       _sockfd = _multicast ? sock_open_mcrecv(&_A, _iface.c_str())
                            : sock_open_dgram(nullptr, &_A);
       return _sockfd;
@@ -1085,10 +1343,16 @@ namespace zitanjb {
     {
       _stop = true;
       session_active = false;
-      if(_sockfd >= 0) shutdown(_sockfd, SHUT_RDWR);
-      if(!thr_running() && (_sockfd >= 0)) {
+      if(_sockfd != sock_invalid) {
+#ifdef _WIN32
+        shutdown(_sockfd, SD_BOTH);
+#else
+        shutdown(_sockfd, SHUT_RDWR);
+#endif
+      }
+      if((!thr_running()) && (_sockfd != sock_invalid)) {
         sock_close(_sockfd);
-        _sockfd = -1;
+        _sockfd = sock_invalid;
       }
     }
 
@@ -1096,28 +1360,35 @@ namespace zitanjb {
     void thr_main() override
     {
       while(!_stop) {
-        if(_sockfd < 0) {
+        if(_sockfd == sock_invalid) {
           _sockfd = open_socket();
-          if(_sockfd < 0) {
+          if(_sockfd == sock_invalid) {
             send(FAIL, 0, 0.0);
             msleep(1000);
             continue;
           }
           if(_stop) {
             sock_close(_sockfd);
-            _sockfd = -1;
+            _sockfd = sock_invalid;
             break;
           }
         }
-        // Wait for the audio descriptor packet of a new session.
+        // Wait for the audio descriptor packet of a new session. The
+        // socket is polled with a timeout so that the thread notices
+        // stop requests even if shutdown() cannot unblock a
+        // connectionless socket.
         bool have_desc = false;
         while(!_stop && !have_desc) {
+          if(!sock_wait_readable(_sockfd, 0.1)) {
+            if(_stop) break;
+            continue;
+          }
           int rv = sock_recvfm(_sockfd, _desc.data(), _desc.size(), nullptr);
           if(rv <= 0) {
             if(_stop) break;
             send(FAIL, 0, 0.0);
             sock_close(_sockfd);
-            _sockfd = -1;
+            _sockfd = sock_invalid;
             msleep(1000);
             break;
           }
@@ -1149,6 +1420,10 @@ namespace zitanjb {
         _state = WAIT;
         _first = true;
         while(!_stop && _state < TERM) {
+          if(!sock_wait_readable(_sockfd, 0.1)) {
+            if(_stop) break;
+            continue;
+          }
           int rv = sock_recvfm(_sockfd, _data->data(), _data->size(), nullptr);
           double tr = tnow();
           if(rv <= 0) {
@@ -1224,11 +1499,11 @@ namespace zitanjb {
         // descriptor on a fresh one.
         session_active = false;
         sock_close(_sockfd);
-        _sockfd = -1;
+        _sockfd = sock_invalid;
       }
-      if(_sockfd >= 0) {
+      if(_sockfd != sock_invalid) {
         sock_close(_sockfd);
-        _sockfd = -1;
+        _sockfd = sock_invalid;
       }
       delete _data;
       _data = nullptr;
@@ -1304,7 +1579,7 @@ namespace zitanjb {
     Sockaddr _A;
     std::string _iface;
     bool _multicast = false;
-    int _sockfd = -1;
+    sockfd_t _sockfd = sock_invalid;
     std::atomic<bool> _stop{false};
     Netdata _desc;   // Buffer for descriptor packets.
     Netdata* _data = nullptr;  // Buffer for audio packets (sized by psmax).
