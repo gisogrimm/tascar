@@ -1,0 +1,33 @@
+\definecolor{shadecolor}{RGB}{255,230,204}\begin{snugshade}
+{\footnotesize
+\label{attrtab:zitasend}
+Attributes of element {\bf zitasend}\nopagebreak
+
+\begin{tabularx}{\textwidth}{l>{\raggedright}XX}
+\hline
+name & description (type, unit) & def.\\
+\hline
+\hline
+\indattr{addr} & Destination IP address (unicast or multicast) (string) & 127.0.0.1\\
+\hline
+\indattr{chan} & Number of channels to transmit (0 = plugin channels) (int32) & 0\\
+\hline
+\indattr{format} & Sample format: 16bit, 24bit (default) or float (string) & 24bit\\
+\hline
+\indattr{hops} & Number of hops for multicast (int32) & 1\\
+\hline
+\indattr{iface} & Network interface name for multicast (string) & \\
+\hline
+\indattr{ipv4} & Use IPv4 only (bool) & false\\
+\hline
+\indattr{ipv6} & Use IPv6 only (bool) & false\\
+\hline
+\indattr{mtu} & Maximum packet size in bytes (int32) & 1500\\
+\hline
+\indattr{port} & Destination UDP port (int32) & 6511\\
+\hline
+\indattr{prio} & Real-time priority of the network thread (int32) & 40\\
+\hline
+\end{tabularx}
+}
+\end{snugshade}

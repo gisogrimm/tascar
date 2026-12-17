@@ -1,0 +1,35 @@
+\definecolor{shadecolor}{RGB}{255,230,204}\begin{snugshade}
+{\footnotesize
+\label{attrtab:zitareceive}
+Attributes of element {\bf zitareceive}\nopagebreak
+
+\begin{tabularx}{\textwidth}{l>{\raggedright}XX}
+\hline
+name & description (type, unit) & def.\\
+\hline
+\hline
+\indattr{addr} & IP address to bind (empty: any) (string) & 127.0.0.1\\
+\hline
+\indattr{buff} & Additional buffering in milliseconds (double) & 10\\
+\hline
+\indattr{chan} & Channel list, e.g. "1,2" or "1-4" (string) & 1,2\\
+\hline
+\indattr{filt} & Resampler filter delay (16..96, 0 = auto) (int32) & 0\\
+\hline
+\indattr{iface} & Network interface name for multicast (string) & \\
+\hline
+\indattr{ipv4} & Use IPv4 only (bool) & false\\
+\hline
+\indattr{ipv6} & Use IPv6 only (bool) & false\\
+\hline
+\indattr{port} & UDP port to listen on (int32) & 6511\\
+\hline
+\indattr{prio} & Real-time priority of the network thread (int32) & 40\\
+\hline
+\indattr{tx\_fsamp\_max} & Highest expected sender sample rate (queue sizing) (int32) & 192000\\
+\hline
+\indattr{tx\_fsize\_max} & Largest expected sender period size (queue sizing) (int32) & 2048\\
+\hline
+\end{tabularx}
+}
+\end{snugshade}

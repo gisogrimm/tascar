@@ -72,13 +72,13 @@ private:
   void cleanup();
 
   // Configuration (XML attributes).
-  std::string addr;         // Address to bind (multicast group, local address,
-                            // or empty for any).
-  int32_t port = 0;         // UDP port to listen on.
-  std::string chan = "1,2"; // Channel list of the sender to receive.
-  std::string iface;        // Network interface for multicast.
-  double buff = 10;         // Additional buffering in milliseconds.
-  int32_t filt = 0;         // Resampler filter delay (16..96, 0 = auto).
+  std::string addr = "127.0.0.1"; // Address to bind (multicast group, local
+                                  // address, or empty for any).
+  int32_t port = 6511;            // UDP port to listen on.
+  std::string chan = "1,2";       // Channel list of the sender to receive.
+  std::string iface;              // Network interface for multicast.
+  double buff = 10;               // Additional buffering in milliseconds.
+  int32_t filt = 0;               // Resampler filter delay (16..96, 0 = auto).
   bool ipv4 = false;
   bool ipv6 = false;
   int32_t prio = 40;             // Real-time priority of the network thread.
@@ -169,26 +169,17 @@ zita_n2j_t::zita_n2j_t(const TASCAR::audioplugin_cfg_t& cfg)
 {
   GET_ATTRIBUTE(addr, "", "IP address to bind (empty: any)");
   GET_ATTRIBUTE(port, "", "UDP port to listen on");
-  if(has_attribute("chan"))
-    GET_ATTRIBUTE(chan, "", "Channel list, e.g. \"1,2\" or \"1-4\"");
-  if(has_attribute("iface"))
-    GET_ATTRIBUTE(iface, "", "Network interface name for multicast");
-  if(has_attribute("buff"))
-    GET_ATTRIBUTE(buff, "", "Additional buffering in milliseconds");
-  if(has_attribute("filt"))
-    GET_ATTRIBUTE(filt, "", "Resampler filter delay (16..96, 0 = auto)");
-  if(has_attribute("ipv4"))
-    GET_ATTRIBUTE_BOOL(ipv4, "Use IPv4 only");
-  if(has_attribute("ipv6"))
-    GET_ATTRIBUTE_BOOL(ipv6, "Use IPv6 only");
-  if(has_attribute("prio"))
-    GET_ATTRIBUTE(prio, "", "Real-time priority of the network thread");
-  if(has_attribute("tx_fsamp_max"))
-    GET_ATTRIBUTE(tx_fsamp_max, "",
-                  "Highest expected sender sample rate (queue sizing)");
-  if(has_attribute("tx_fsize_max"))
-    GET_ATTRIBUTE(tx_fsize_max, "",
-                  "Largest expected sender period size (queue sizing)");
+  GET_ATTRIBUTE(chan, "", "Channel list, e.g. \"1,2\" or \"1-4\"");
+  GET_ATTRIBUTE(iface, "", "Network interface name for multicast");
+  GET_ATTRIBUTE(buff, "", "Additional buffering in milliseconds");
+  GET_ATTRIBUTE(filt, "", "Resampler filter delay (16..96, 0 = auto)");
+  GET_ATTRIBUTE_BOOL(ipv4, "Use IPv4 only");
+  GET_ATTRIBUTE_BOOL(ipv6, "Use IPv6 only");
+  GET_ATTRIBUTE(prio, "", "Real-time priority of the network thread");
+  GET_ATTRIBUTE(tx_fsamp_max, "",
+                "Highest expected sender sample rate (queue sizing)");
+  GET_ATTRIBUTE(tx_fsize_max, "",
+                "Largest expected sender period size (queue sizing)");
 }
 
 zita_n2j_t::~zita_n2j_t()

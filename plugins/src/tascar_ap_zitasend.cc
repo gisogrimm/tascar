@@ -45,16 +45,17 @@ private:
   void cleanup();
 
   // Configuration (XML attributes).
-  std::string addr;   // Destination address (unicast or multicast group).
-  int32_t port = 0;       // Destination UDP port.
-  std::string iface;  // Network interface for multicast.
-  int32_t mtu = 1500;     // Maximum packet size.
-  int32_t hops = 1;       // Multicast TTL.
-  std::string form = "24bit";  // Sample format: 16bit, 24bit or float.
+  std::string addr =
+      "127.0.0.1";     // Destination address (unicast or multicast group).
+  int32_t port = 6511; // Destination UDP port.
+  std::string iface;   // Network interface for multicast.
+  int32_t mtu = 1500;  // Maximum packet size.
+  int32_t hops = 1;    // Multicast TTL.
+  std::string format = "24bit"; // Sample format: 16bit, 24bit or float.
   bool ipv4 = false;
   bool ipv6 = false;
   int32_t chan = 0;  // Number of channels to send (0 = plugin channel count).
-  int32_t prio = 40;  // Real-time priority of the network thread.
+  int32_t prio = 40; // Real-time priority of the network thread.
 
   // Runtime.
   zitanjb::Nettx nettx;
@@ -86,26 +87,21 @@ zita_j2n_t::zita_j2n_t(const TASCAR::audioplugin_cfg_t& cfg)
 {
   GET_ATTRIBUTE(addr, "", "Destination IP address (unicast or multicast)");
   GET_ATTRIBUTE(port, "", "Destination UDP port");
-  if(has_attribute("iface"))
-    GET_ATTRIBUTE(iface, "", "Network interface name for multicast");
-  if(has_attribute("mtu"))
-    GET_ATTRIBUTE(mtu, "", "Maximum packet size in bytes");
-  if(has_attribute("hops"))
-    GET_ATTRIBUTE(hops, "", "Number of hops for multicast");
-  if(has_attribute("form"))
-    GET_ATTRIBUTE(form, "", "Sample format: 16bit, 24bit (default) or float");
-  if(has_attribute("ipv4"))
-    GET_ATTRIBUTE_BOOL(ipv4, "Use IPv4 only");
-  if(has_attribute("ipv6"))
-    GET_ATTRIBUTE_BOOL(ipv6, "Use IPv6 only");
-  if(has_attribute("chan"))
-    GET_ATTRIBUTE(chan, "",
-                  "Number of channels to transmit (0 = plugin channels)");
-  if(has_attribute("prio"))
-    GET_ATTRIBUTE(prio, "", "Real-time priority of the network thread");
+  GET_ATTRIBUTE(iface, "", "Network interface name for multicast");
+  GET_ATTRIBUTE(mtu, "", "Maximum packet size in bytes");
+  GET_ATTRIBUTE(hops, "", "Number of hops for multicast");
+  GET_ATTRIBUTE(format, "", "Sample format: 16bit, 24bit (default) or float");
+  GET_ATTRIBUTE_BOOL(ipv4, "Use IPv4 only");
+  GET_ATTRIBUTE_BOOL(ipv6, "Use IPv6 only");
+  GET_ATTRIBUTE(chan, "",
+                "Number of channels to transmit (0 = plugin channels)");
+  GET_ATTRIBUTE(prio, "", "Real-time priority of the network thread");
 }
 
-zita_j2n_t::~zita_j2n_t() { cleanup(); }
+zita_j2n_t::~zita_j2n_t()
+{
+  cleanup();
+}
 
 void zita_j2n_t::configure()
 {
@@ -123,15 +119,15 @@ void zita_j2n_t::configure()
   if(ipv4 && ipv6)
     throw TASCAR::ErrMsg("zita_j2n: \"ipv4\" and \"ipv6\" are mutually "
                          "exclusive.");
-  if(form == "16bit")
+  if(format == "16bit")
     sform = zitanjb::Netdata::FM_16BIT;
-  else if(form == "24bit")
+  else if(format == "24bit")
     sform = zitanjb::Netdata::FM_24BIT;
-  else if(form == "float")
+  else if(format == "float")
     sform = zitanjb::Netdata::FM_FLOAT;
   else
     throw TASCAR::ErrMsg(
-        "zita_j2n: \"form\" must be one of \"16bit\", \"24bit\", \"float\".");
+        "zita_j2n: \"format\" must be one of \"16bit\", \"24bit\", \"float\".");
   int ipfam = AF_UNSPEC;
   if(ipv4)
     ipfam = AF_INET;
@@ -148,8 +144,8 @@ void zita_j2n_t::configure()
   if(chan > 0)
     nchan_tx = std::min<int32_t>(chan, (int32_t)zitanjb::Netdata::MAXCHAN);
   else
-    nchan_tx =
-        (int)std::min<uint32_t>(n_channels, (uint32_t)zitanjb::Netdata::MAXCHAN);
+    nchan_tx = (int)std::min<uint32_t>(n_channels,
+                                       (uint32_t)zitanjb::Netdata::MAXCHAN);
   if(nchan_tx < 1)
     throw TASCAR::ErrMsg("zita_j2n: no channels to transmit.");
   bool mc = dest.is_multicast();
@@ -300,7 +296,7 @@ void zita_j2n_t::ap_process(std::vector<TASCAR::wave_t>& chunk,
       // Create and send an audio data packet.
       zitanjb::Netdata* D = packq->wr_datap();
       if(bdiff < 0)
-        nfram++;  // Bresenham algorithm.
+        nfram++; // Bresenham algorithm.
       D->init_audio_data(flags, sform, nchan_tx, count, nfram, dtime);
       for(int i = 0; i < nchan_tx; i++) {
         D->put_audio(i, 0, nfram, inp[i], 1);

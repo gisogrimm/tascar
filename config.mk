@@ -23,6 +23,10 @@ endif
 
 CXXFLAGS += -Wall -Wextra -Wdeprecated-declarations -Wno-psabi -std=c++17 -pthread	\
 -ggdb -fno-finite-math-only -Wno-psabi
+# clang warns about the unused private field _dummy[] in the bundled
+# zita-resampler headers; GCC does not know this option and silently
+# ignores unknown -Wno- options:
+CXXFLAGS += -Wno-unused-private-field
 # -Wconversion
 # -Werror
 

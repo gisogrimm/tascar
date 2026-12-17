@@ -23,6 +23,9 @@
 #include <string.h>
 #include <math.h>
 #include "resampler-table.h"
+// TASCAR_PI is used instead of M_PI, which is not defined by math.h in
+// strict ANSI mode (e.g. clang with -std=c++17 on Windows):
+#include "defs.h"
 
 
 #undef ENABLE_VEC4
@@ -49,7 +52,7 @@ static double sinc (double x)
 {
     x = fabs (x);
     if (x < 1e-6) return 1.0;
-    x *= M_PI;
+    x *= TASCAR_PI;
     return sin (x) / x;
 }
 
@@ -58,7 +61,7 @@ static double wind (double x)
 {
     x = fabs (x);
     if (x >= 1.0) return 0.0f;
-    x *= M_PI;
+    x *= TASCAR_PI;
     return 0.384 + 0.500 * cos (x) + 0.116 * cos (2 * x);
 }
 
