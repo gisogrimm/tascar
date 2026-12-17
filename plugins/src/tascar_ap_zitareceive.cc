@@ -27,15 +27,14 @@
  * later.
  */
 
-#include "audioplugin.h"
-#include "errorhandling.h"
-#include "tascar_ap_zitanjbridge.h"
-
 // The zita-resampler implementation is compiled into this plugin.
 #include "zita-resampler/resampler-table.cc"
 #include "zita-resampler/resampler.cc"
 #include "zita-resampler/vresampler.cc"
 #include "zita-resampler/vresampler.h"
+
+#include "audioplugin.h"
+#include "errorhandling.h"
 
 #include <algorithm>
 #include <atomic>
@@ -44,6 +43,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#include "tascar_ap_zitanjbridge.h"
 
 class zita_n2j_t : public TASCAR::audioplugin_base_t {
 public:
@@ -71,18 +72,18 @@ private:
   void cleanup();
 
   // Configuration (XML attributes).
-  std::string addr;  // Address to bind (multicast group, local address,
-                     // or empty for any).
-  int32_t port = 0;          // UDP port to listen on.
-  std::string chan = "1,2";  // Channel list of the sender to receive.
-  std::string iface;         // Network interface for multicast.
-  double buff = 10;          // Additional buffering in milliseconds.
-  int32_t filt = 0;          // Resampler filter delay (16..96, 0 = auto).
+  std::string addr;         // Address to bind (multicast group, local address,
+                            // or empty for any).
+  int32_t port = 0;         // UDP port to listen on.
+  std::string chan = "1,2"; // Channel list of the sender to receive.
+  std::string iface;        // Network interface for multicast.
+  double buff = 10;         // Additional buffering in milliseconds.
+  int32_t filt = 0;         // Resampler filter delay (16..96, 0 = auto).
   bool ipv4 = false;
   bool ipv6 = false;
-  int32_t prio = 40;         // Real-time priority of the network thread.
+  int32_t prio = 40;             // Real-time priority of the network thread.
   int32_t tx_fsamp_max = 192000; // Highest expected sender rate (queue sizing).
-  int32_t tx_fsize_max = 2048;   // Largest expected sender period (queue sizing).
+  int32_t tx_fsize_max = 2048; // Largest expected sender period (queue sizing).
 
   // Runtime.
   zitanjb::Netrx netrx;
@@ -95,7 +96,7 @@ private:
   int bsize = 0;
   int fsamp = 0;
   int ppsec = 0;
-  std::vector<float> ibuff;  // Interleaved resampler output buffer.
+  std::vector<float> ibuff; // Interleaved resampler output buffer.
 
   // Session parameters (mirrored from the netrx thread atomics).
   uint32_t session_seen = 0;
@@ -190,7 +191,10 @@ zita_n2j_t::zita_n2j_t(const TASCAR::audioplugin_cfg_t& cfg)
                   "Largest expected sender period size (queue sizing)");
 }
 
-zita_n2j_t::~zita_n2j_t() { cleanup(); }
+zita_n2j_t::~zita_n2j_t()
+{
+  cleanup();
+}
 
 void zita_n2j_t::configure()
 {
@@ -201,7 +205,8 @@ void zita_n2j_t::configure()
   if(nchan_sel < 1)
     throw TASCAR::ErrMsg("zita_n2j: format error in \"chan\" list.");
   if((port < 1) || (port > 65535))
-    throw TASCAR::ErrMsg("zita_n2j: attribute \"port\" (1..65535) is required.");
+    throw TASCAR::ErrMsg(
+        "zita_n2j: attribute \"port\" (1..65535) is required.");
   if((buff < 0) || (buff > 4000))
     throw TASCAR::ErrMsg("zita_n2j: \"buff\" out of range (0..4000 ms).");
   if(filt && ((filt < 16) || (filt > 96)))
@@ -218,10 +223,10 @@ void zita_n2j_t::configure()
   if(nchan_use < 1)
     throw TASCAR::ErrMsg("zita_n2j: no channels to receive.");
   if((uint32_t)nchan_sel != n_channels)
-    TASCAR::add_warning(
-        "zita_n2j: number of selected channels (" + std::to_string(nchan_sel) +
-        ") differs from the plugin channel count (" +
-        std::to_string(n_channels) + ").");
+    TASCAR::add_warning("zita_n2j: number of selected channels (" +
+                        std::to_string(nchan_sel) +
+                        ") differs from the plugin channel count (" +
+                        std::to_string(n_channels) + ").");
   // Audio queue. The actual sender parameters are only known when the
   // descriptor packet arrives, so the queue is sized for the worst case
   // configured via tx_fsamp_max and tx_fsize_max:
@@ -238,8 +243,8 @@ void zita_n2j_t::configure()
   ibuff.assign((size_t)bsize * nchan_use, 0.0f);
   // Receiver address.
   zitanjb::Sockaddr Arx;
-  if(Arx.set_addr(ipv4 ? AF_INET : (ipv6 ? AF_INET6 : AF_UNSPEC), SOCK_DGRAM,
-                  0, addr.empty() ? nullptr : addr.c_str()))
+  if(Arx.set_addr(ipv4 ? AF_INET : (ipv6 ? AF_INET6 : AF_UNSPEC), SOCK_DGRAM, 0,
+                  addr.empty() ? nullptr : addr.c_str()))
     throw TASCAR::ErrMsg("zita_n2j: address resolution failed for \"" + addr +
                          "\".");
   Arx.set_port(port);
