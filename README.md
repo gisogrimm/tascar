@@ -73,3 +73,9 @@ make clean cleancov
 make allwithcov
 make coverage
 ````
+
+## Large Language Model Usage
+
+TASCAR is a hand-crafted software. LLMs have been used to improve
+multi-platform stability and performance, to prepare and update
+documentation, and to find and fix errors.
