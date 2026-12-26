@@ -4,12 +4,16 @@ BINDIR ?= $(PREFIX)/bin
 INCDIR ?= $(PREFIX)/include/tascar
 DESTDIR ?=
 
-# Set to 1 to build against system-provided libmysofa / gtest / gmock
-# instead of the copies bundled under external_libs/. Distributors that
+# USE_SYSTEM_LIBS selects between the system-provided libmysofa / gtest /
+# gmock and the copies bundled under external_libs/. Distributors that
 # package tascar alongside their own copies of these libraries should
-# enable this; upstream developer builds keep it off so the bundled,
+# enable it; upstream developer builds keep it off so the bundled,
 # version-pinned copies are used.
-USE_SYSTEM_LIBS ?= 0
+# The variable itself (default 0) is defined in config.mk, which is
+# included below before the first conditional that tests it. It can be
+# set in config.mk, in the environment or on the command line
+# (make USE_SYSTEM_LIBS=1); all sub-makes include config.mk themselves,
+# so the setting is honored consistently at every level.
 
 # Subdirectory of $(LIBDIR) used both as the install destination for
 # plugin .so files and as the search directory passed to dlopen() at
@@ -20,6 +24,13 @@ USE_SYSTEM_LIBS ?= 0
 #   make PLUGIN_LIB_SUBDIR=tascar-plugins
 PLUGIN_LIB_SUBDIR ?=
 PLUGIN_INSTALL_DIR = $(DESTDIR)$(LIBDIR)$(if $(strip $(PLUGIN_LIB_SUBDIR)),/$(PLUGIN_LIB_SUBDIR))
+
+# Shared configuration: VERSION/FULLVERSION, USE_SYSTEM_LIBS, compiler and
+# linker flags, feature detection (HAS_*). This must be included before
+# the first ifeq below that tests USE_SYSTEM_LIBS; otherwise a value set
+# in config.mk would be seen by the sub-makes (which include config.mk at
+# the top) but not by the conditionals in this file.
+include config.mk
 
 # Define modules and documentation modules
 MODULES = libtascar apps plugins gui
@@ -139,8 +150,6 @@ releasepack: checkversiontagged checkmodified $(MODULES) $(DOCMODULES) docexampl
 
 fastpack: $(MODULES) $(DOCMODULES)
 	$(MAKE) -C packaging/deb
-
-include config.mk
 
 checkmodified:
 	test -z "`git status --porcelain -uno`"
