@@ -44,11 +44,24 @@ ifeq ($(UNAME_S),Linux)
     CMD_INSTALL = install
     LIB_EXT = so
     CMD_LD = ldconfig -n $(DESTDIR)$(LIBDIR)
-endif
-ifeq ($(UNAME_S),Darwin)
+else ifeq ($(UNAME_S),Darwin)
     CMD_INSTALL = ginstall
     LIB_EXT = dylib
     CMD_LD =
+endif
+
+# Mode-dependent configuration (USE_SYSTEM_LIBS is defined in config.mk):
+# by default the bundled copies of libmysofa/liblsl/googletest under
+# external_libs/ are built as prerequisites and cleaned; with
+# USE_SYSTEM_LIBS=1 the system-provided libraries are used instead and
+# external_libs/ is neither built nor cleaned.
+ifeq ($(USE_SYSTEM_LIBS),1)
+LIBTASCAR_DEPS = libtascarver
+UNIT_TESTS_DEPS = libtascar
+else
+LIBTASCAR_DEPS = libtascarver libmysofa liblsl
+UNIT_TESTS_DEPS = libtascar googletest
+CLEAN_EXTERNALS = $(MAKE) -C external_libs clean
 endif
 
 # Default target
@@ -61,21 +74,14 @@ alldoc: all $(DOCMODULES)
 
 # Subdirectory recursion
 .PHONY: $(MODULES) $(DOCMODULES) coverage
-ifeq ($(USE_SYSTEM_LIBS),1)
 $(MODULES) $(DOCMODULES):
 	$(MAKE) -C $@
-else
-$(MODULES:external_libs=) $(DOCMODULES):
-	$(MAKE) -C $@
-endif
 
 clean:
 	for m in $(MODULES) $(DOCMODULES); do $(MAKE) -C $$m clean; done
 	$(MAKE) -C test clean
 	$(MAKE) -C examples clean
-ifneq ($(USE_SYSTEM_LIBS),1)
-	$(MAKE) -C external_libs clean
-endif
+	$(CLEAN_EXTERNALS)
 	$(MAKE) -C packaging/deb clean
 	rm -Rf build devkit/Makefile.local devkit/build
 
@@ -92,30 +98,25 @@ testjack: apps plugins
 libtascarver:
 	$(MAKE) -C libtascar ver
 
-ifeq ($(USE_SYSTEM_LIBS),1)
-libtascar: libtascarver
-
-unit-tests: $(patsubst %,%-subdir-unit-tests,$(MODULES))
-$(patsubst %,%-subdir-unit-tests,$(MODULES)): libtascar
-	$(MAKE) -C $(@:-subdir-unit-tests=) unit-tests
-else
-# External libraries
+# Helper targets for the bundled external libraries. They are defined
+# unconditionally so that coverage/allwithcov (which depend on googletest)
+# work in either mode; with USE_SYSTEM_LIBS=1 nothing depends on
+# libmysofa/liblsl, so they are only built on demand.
 libmysofa:
 	$(MAKE) -C external_libs libmysofa
 
 liblsl:
 	$(MAKE) -C external_libs liblsl
 
-libtascar: libtascarver libmysofa liblsl
-
 # Google Test integration
 googletest:
 	$(MAKE) -C external_libs googlemock
 
+libtascar: $(LIBTASCAR_DEPS)
+
 unit-tests: $(patsubst %,%-subdir-unit-tests,$(MODULES))
-$(patsubst %,%-subdir-unit-tests,$(MODULES)): libtascar googletest
+$(patsubst %,%-subdir-unit-tests,$(MODULES)): $(UNIT_TESTS_DEPS)
 	$(MAKE) -C $(@:-subdir-unit-tests=) unit-tests
-endif
 
 # Coverage analysis
 coverage: googletest unit-tests test testjack
