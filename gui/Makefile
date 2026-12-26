@@ -39,8 +39,14 @@ LDFLAGS += -L../libtascar/build
 CXXFLAGS += -I../libtascar/include -I./src -I../libtascar/build -I./build
 CPPFLAGS += -I../libtascar/include -I./src -I../libtascar/build -I./build
 
-LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
-CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
+# Precompute the pkg-config results once at parse time instead of
+# re-running pkg-config (with the heavy gtkmm/webkit modules) for every
+# compile and link:
+EXT_CFLAGS := $(shell pkg-config --cflags $(EXTERNALS))
+EXT_LIBS := $(shell pkg-config --libs $(EXTERNALS))
+
+CXXFLAGS += $(EXT_CFLAGS)
+LDLIBS += $(EXT_LIBS)
 
 bin: $(BINFILES)
 

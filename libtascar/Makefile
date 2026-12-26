@@ -91,10 +91,21 @@ else
 endif
 
 
-$(BUILD_GUIOBJECTS): EXTERNALS += gtkmm-3.0
+# Precompute the pkg-config results once per flag variant at parse time.
+# A $(shell) inside the recursively-expanded CXXFLAGS/LDLIBS re-executes on
+# every expansion, i.e. pkg-config ran once per object compile and once per
+# library link; with immediate (:=) variables it runs exactly once here.
+EXT_CFLAGS := $(shell pkg-config --cflags $(EXTERNALS))
+EXT_LIBS := $(shell pkg-config --libs $(EXTERNALS))
+# Flag variant for the GUI objects and the tascargui library (GTKEXT is
+# gtkmm-3.0, or gtkmm-2.4 on older distributions):
+GTK_CFLAGS := $(shell pkg-config --cflags $(GTKEXT))
+GTK_LIBS := $(shell pkg-config --libs $(GTKEXT))
 
-LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
-CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
+CXXFLAGS += $(EXT_CFLAGS)
+LDLIBS += $(EXT_LIBS)
+
+$(BUILD_GUIOBJECTS): CXXFLAGS += $(GTK_CFLAGS)
 
 LDLIBS += -ldl $(SOFALIB)
 LDFLAGS += -L./
@@ -137,7 +148,7 @@ build/lib$(PLUGINPREFIX)tascar.so.%: $(BUILD_OBJECTS)
 	ln -s lib$(PLUGINPREFIX)tascar.so.$(LIBVERSION) build/lib$(PLUGINPREFIX)tascar.so && \
 	ln -s lib$(PLUGINPREFIX)tascar.so.$(LIBVERSION) build/lib$(PLUGINPREFIX)tascar.so.$(SOVERSION)
 
-build/lib$(PLUGINPREFIX)tascargui.so.%: EXTERNALS += gtkmm-3.0
+build/lib$(PLUGINPREFIX)tascargui.so.%: LDLIBS += $(GTK_LIBS)
 build/lib$(PLUGINPREFIX)tascargui.so.%: $(BUILD_GUIOBJECTS) build/lib$(PLUGINPREFIX)tascar.so.$(LIBVERSION)
 	rm -f build/lib$(PLUGINPREFIX)tascargui.so* && \
 	$(CXX) -shared -Wl,-soname,lib$(PLUGINPREFIX)tascargui.so.$(SOVERSION) -o $@ $(BUILD_GUIOBJECTS) build/lib$(PLUGINPREFIX)tascar.so.$(LIBVERSION) ${LDFLAGS} ${LDLIBS} && \
@@ -156,14 +167,14 @@ build/lib$(PLUGINPREFIX)tascar-$(LIBVERSION).dll: $(BUILD_OBJECTS)
 build/lib$(PLUGINPREFIX)tascar.0.dylib: $(BUILD_OBJECTS)
 	$(CXX) -dynamiclib -install_name lib$(PLUGINPREFIX)tascar.0.dylib -current_version $(DYLIBCURVERSION) -compatibility_version $(SOVERSION) -o $@ $^ ${LDFLAGS} ${LDLIBS}
 
-build/lib$(PLUGINPREFIX)tascargui.0.dylib: EXTERNALS += gtkmm-3.0
+build/lib$(PLUGINPREFIX)tascargui.0.dylib: LDLIBS += $(GTK_LIBS)
 build/lib$(PLUGINPREFIX)tascargui.0.dylib: $(BUILD_GUIOBJECTS) build/lib$(PLUGINPREFIX)tascar.0.dylib
 	$(CXX) -dynamiclib -install_name lib$(PLUGINPREFIX)tascargui.0.dylib -current_version $(DYLIBCURVERSION) -compatibility_version $(SOVERSION) -o $@ $^ ${LDFLAGS} ${LDLIBS}
 
 build/lib$(PLUGINPREFIX)tascardmx.0.dylib: $(BUILD_DMXOBJECTS) build/lib$(PLUGINPREFIX)tascar.0.dylib
 	$(CXX) -dynamiclib -install_name lib$(PLUGINPREFIX)tascardmx.0.dylib -current_version $(DYLIBCURVERSION) -compatibility_version $(SOVERSION) -o $@ $^ ${LDFLAGS} ${LDLIBS}
 
-build/lib$(PLUGINPREFIX)tascargui-$(LIBVERSION).dll: EXTERNALS += gtkmm-3.0
+build/lib$(PLUGINPREFIX)tascargui-$(LIBVERSION).dll: LDLIBS += $(GTK_LIBS)
 build/lib$(PLUGINPREFIX)tascargui-$(LIBVERSION).dll: $(BUILD_GUIOBJECTS) build/lib$(PLUGINPREFIX)tascar-$(LIBVERSION).dll
 	$(CXX) -shared -o $@ $^ ${LDFLAGS} ${LDLIBS}
 

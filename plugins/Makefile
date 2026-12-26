@@ -126,8 +126,27 @@ CXXFLAGS += -DTASCARVERSION="\"$(TASCARVERSION)\""
 CXXFLAGS += -fpic
 EXTERNALS = jack xerces-c liblo sndfile fftw3f samplerate
 
-LDLIBS += $(shell pkg-config --libs $(EXTERNALS))
-CXXFLAGS += $(shell pkg-config --cflags $(EXTERNALS))
+# Precompute the pkg-config results once per flag variant at parse time.
+# A $(shell) inside the recursively-expanded CXXFLAGS/LDLIBS re-executes on
+# every expansion, which meant two pkg-config runs for every single plugin
+# (compile and link); with immediate (:=) variables pkg-config runs once
+# per variant, here. The variants correspond to the "EXTERNALS +="
+# additions of the individual plugin targets below.
+EXT_CFLAGS := $(shell pkg-config --cflags $(EXTERNALS))
+EXT_LIBS := $(shell pkg-config --libs $(EXTERNALS))
+GTKMM_CFLAGS := $(shell pkg-config --cflags gtkmm-3.0)
+GTKMM_LIBS := $(shell pkg-config --libs gtkmm-3.0)
+GSL_CFLAGS := $(shell pkg-config --cflags gsl)
+GSL_LIBS := $(shell pkg-config --libs gsl)
+EIGEN3_CFLAGS := $(shell pkg-config --cflags eigen3)
+EIGEN3_LIBS := $(shell pkg-config --libs eigen3)
+# ltc is optional; suppress the pkg-config error when it is not installed
+# (tascar_ltcgen then fails at link time, as before):
+LTC_CFLAGS := $(shell pkg-config --cflags ltc 2>/dev/null)
+LTC_LIBS := $(shell pkg-config --libs ltc 2>/dev/null)
+
+CXXFLAGS += $(EXT_CFLAGS)
+LDLIBS += $(EXT_LIBS)
 
 LDLIBS += -ldl $(TASCARLIB)
 
@@ -138,16 +157,16 @@ clean:
 
 .PHONY : doc
 
-$(TASCARMODDLLSGUI) $(GLABSENSORDLLS): EXTERNALS += gtkmm-3.0
-$(TASCARMODDLLSGUI) $(GLABSENSORDLLS): CXXFLAGS += -I./build
-$(TASCARMODDLLSGUI) $(GLABSENSORDLLS): LDLIBS += $(TASCARGUILIB)
+$(TASCARMODDLLSGUI) $(GLABSENSORDLLS): CXXFLAGS += -I./build $(GTKMM_CFLAGS)
+$(TASCARMODDLLSGUI) $(GLABSENSORDLLS): LDLIBS += $(TASCARGUILIB) $(GTKMM_LIBS)
 
 ifeq ($(OS),Windows_NT)
 $(TASCARMODDLLSGUI) $(GLABSENSORDLLS): LDLIBS += -lsigc-2.0
 endif
 
 
-build/$(PLUGINPREFIX)glabsensor_%$(DLLEXT): EXTERNALS += gtkmm-3.0
+build/$(PLUGINPREFIX)glabsensor_%$(DLLEXT): CXXFLAGS += $(GTKMM_CFLAGS)
+build/$(PLUGINPREFIX)glabsensor_%$(DLLEXT): LDLIBS += $(GTKMM_LIBS)
 
 
 ifeq "$(HAS_LSL)" "yes"
@@ -165,26 +184,37 @@ build/$(PLUGINPREFIX)tascar_ap_lipsync_paper$(DLLEXT): LDLIBS+=-lfftw3f
 build/$(PLUGINPREFIX)tascar_ap_openmha$(DLLEXT): LDLIBS+=-lopenmha
 build/$(PLUGINPREFIX)tascar_datalogging$(DLLEXT): LDLIBS += -lmatio
 build/$(PLUGINPREFIX)tascar_datalogging$(DLLEXT): build/datalogging_glade.h
-build/$(PLUGINPREFIX)tascar_hossustain$(DLLEXT): EXTERNALS += fftw3f
+# (the "EXTERNALS += fftw3f" line for tascar_hossustain was dropped: fftw3f
+# is already part of the base EXTERNALS, so the addition never changed
+# anything)
 build/$(PLUGINPREFIX)tascar_lightctl$(DLLEXT) build/$(PLUGINPREFIX)tascar_ovheadtracker$(DLLEXT) build/$(PLUGINPREFIX)tascar_serialheadtracker$(DLLEXT): LDLIBS+=$(TASCARDMXLIB)
-build/$(PLUGINPREFIX)tascar_ltcgen$(DLLEXT): EXTERNALS+=ltc
+build/$(PLUGINPREFIX)tascar_ltcgen$(DLLEXT): CXXFLAGS += $(LTC_CFLAGS)
+build/$(PLUGINPREFIX)tascar_ltcgen$(DLLEXT): LDLIBS += $(LTC_LIBS)
 build/$(PLUGINPREFIX)tascar_simplecontroller$(DLLEXT): build/simplecontroller_glade.h
 build/$(PLUGINPREFIX)tascar_timedisplay$(DLLEXT): build/timedisplay_glade.h
 build/$(PLUGINPREFIX)tascar_waitforlslstream$(DLLEXT): LDLIBS+=$(LSLLIBS)
 build/$(PLUGINPREFIX)tascarreceiver_hoa2d$(DLLEXT): LDLIBS+=-lfftw3f
-build/$(PLUGINPREFIX)tascarreceiver_hoa3d$(DLLEXT): EXTERNALS+=gsl eigen3
-build/$(PLUGINPREFIX)tascarreceiver_hoa3d_enc$(DLLEXT): EXTERNALS+=gsl
+build/$(PLUGINPREFIX)tascarreceiver_hoa3d$(DLLEXT): CXXFLAGS += $(GSL_CFLAGS) $(EIGEN3_CFLAGS)
+build/$(PLUGINPREFIX)tascarreceiver_hoa3d$(DLLEXT): LDLIBS += $(GSL_LIBS) $(EIGEN3_LIBS)
+build/$(PLUGINPREFIX)tascarreceiver_hoa3d_enc$(DLLEXT): CXXFLAGS += $(GSL_CFLAGS)
+build/$(PLUGINPREFIX)tascarreceiver_hoa3d_enc$(DLLEXT): LDLIBS += $(GSL_LIBS)
 
 ifeq "$(HAS_OPENCV2)" "yes"
-build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): EXTERNALS += opencv
+OPENCV_CFLAGS := $(shell pkg-config --cflags opencv)
+OPENCV_LIBS := $(shell pkg-config --libs opencv)
+build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): CXXFLAGS += $(OPENCV_CFLAGS)
+build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): LDLIBS += $(OPENCV_LIBS)
 endif
 ifeq "$(HAS_OPENCV4)" "yes"
-build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): EXTERNALS += opencv4
+OPENCV4_CFLAGS := $(shell pkg-config --cflags opencv4)
+OPENCV4_LIBS := $(shell pkg-config --libs opencv4)
+build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): CXXFLAGS += $(OPENCV4_CFLAGS)
+build/$(PLUGINPREFIX)glabsensor_trackir$(DLLEXT): LDLIBS += $(OPENCV4_LIBS)
 endif
 
 build/$(PLUGINPREFIX)tascar_transportgui$(DLLEXT): build/transportgui_glade.h
 
-build/glabsensors.o: EXTERNALS += gtkmm-3.0
+build/glabsensors.o: CXXFLAGS += $(GTKMM_CFLAGS)
 build/glabsensors.o: build/glabsensors_glade.h
 build/$(PLUGINPREFIX)tascar_glabsensors$(DLLEXT): build/glabsensors_glade.h
 build/$(PLUGINPREFIX)tascar_glabsensors$(DLLEXT): build/glabsensorplugin.o build/glabsensors_glade.h src/glabsensorplugin.h
