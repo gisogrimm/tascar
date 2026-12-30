@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<!--
+  tuner.html - HTML/JavaScript prototype of the TASCAR tuner module.
+
+  Browser port of the pitch detection algorithm of
+    tascar/plugins/src/tascarmod_tuner.cc
+  (TASCAR, http://tascar.org/, (c) Giso Grimm, GNU GPL v3 or later).
+
+  The DSP core (FFT, instantaneous frequency from the phase difference of two
+  spectra one sample apart, vector strength weighting, harmonic folding,
+  strobe display) runs in an AudioWorklet and is embedded below in the script
+  tag with id "tunerworklet". The user interface is a modernized standalone version of
+  the TASCAR web client (tmp/ovclient.js, tmp/ovclient.css). Instead of OSC the results are
+  rendered directly.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TASCAR tuner prototype (HTML/JS)</title>
+<style>
+  :root {
+    --bg: #17191d;
+    --card: #1f232a;
+    --card2: #262c36;
+    --border: #323a46;
+    --text: #e8eaed;
+    --muted: #98a2ae;
+    --ok: #3ecf8e;
+    --warn: #f5b944;
+    --bad: #f26d6d;
+    --accent: #4f8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    color: var(--text);
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 17px;
+    margin: 0 auto;
+    padding: 0 12px 40px 12px;
+    max-width: 760px;
+  }
+  header { margin: 22px 0 6px 0; }
+  h1 { font-size: 150%; font-weight: 700; margin: 0; letter-spacing: 0.02em; }
+  .subtitle { color: var(--muted); font-size: 88%; margin: 4px 0 0 0; }
+  code { color: #9fd6b4; font-size: 90%; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 14px 0;
+  }
+  h2 {
+    font-size: 90%; font-weight: 600; margin: 0 0 12px 0;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em;
+  }
+  .controlsbar { display: flex; align-items: center; gap: 12px; }
+  .startbutton {
+    background: var(--accent); color: #fff;
+    border: none; border-radius: 10px;
+    padding: 10px 24px;
+    font-size: 100%; font-weight: 600; cursor: pointer;
+    transition: filter 0.15s ease, transform 0.05s ease;
+  }
+  .startbutton:hover { filter: brightness(1.12); }
+  .startbutton:active { transform: scale(0.98); }
+  .dot {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    background: #4a5160; flex: none;
+  }
+  .dot.on {
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  #status { color: var(--muted); font-size: 88%; }
+  .tuner_notedisplay {
+    text-align: center;
+    font-weight: 700;
+    font-size: clamp(64px, 13vw, 104px);
+    line-height: 1.05;
+    margin-top: 4px;
+  }
+  .tuner_octave { font-size: 0.26em; font-weight: 400; color: var(--muted); margin-left: 0.25em; }
+  .tunergauge { width: 100%; display: block; margin: 4px 0 0 0; }
+  .tuner_df_freq {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 145%; font-variant-numeric: tabular-nums; padding: 0 6px;
+  }
+  .strobecaption { font-size: 78%; color: var(--muted); text-align: center; margin: 14px 0 5px 0; }
+  .tunercanvas {
+    width: 100%; display: block;
+    border-radius: 8px; border: 1px solid var(--border);
+  }
+  .tuner_captionrow {
+    display: flex; justify-content: space-between; gap: 10px;
+    color: var(--muted); font-size: 85%; margin-top: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ctlgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    gap: 14px 22px;
+  }
+  .ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ctl label { font-size: 80%; color: var(--muted); }
+  .ctlrow2 { display: flex; align-items: center; gap: 12px; }
+  .ctldisp {
+    color: var(--muted); font-size: 85%; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="number"], select {
+    background: var(--card2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 95%;
+    font-family: inherit;
+  }
+  input[type="number"], select { width: 100%; font-variant-numeric: tabular-nums; }
+  input[type="number"]:focus, select:focus, input[type="range"]:focus {
+    outline: none; border-color: var(--accent);
+  }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    flex: 1; height: 4px; border-radius: 2px;
+    background: var(--border); outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: none;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: none;
+  }
+  details summary { cursor: pointer; color: var(--muted); font-size: 90%; user-select: none; }
+  details[open] summary { margin-bottom: 10px; }
+  #about ul { margin: 0; padding-left: 20px; }
+  #about li { margin: 6px 0; font-size: 88%; color: var(--muted); line-height: 1.45; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TASCAR tuner</h1>
+  <p class="subtitle">HTML/JavaScript prototype of <code>tascar/plugins/src/tascarmod_tuner.cc</code></p>
+</header>
+
+<div class="card controlsbar">
+  <button id="btn_start" class="startbutton">Start microphone</button>
+  <span class="dot" id="statusdot"></span>
+  <span id="status">stopped</span>
+</div>
+
+<div class="card">
+  <div class="tuner_notedisplay"><span id="tuner_note">--</span><span class="tuner_octave" id="tuner_octave"></span></div>
+  <canvas id="tunergauge" class="tunergauge"></canvas>
+  <div class="tuner_df_freq">
+    <div class="tuner_freqdisplay" id="tuner_freqdisplay">--</div>
+    <div class="tuner_deltadisplay" id="tuner_deltadisplay">--</div>
+  </div>
+  <div class="strobecaption">strobe &mdash; stationary when in tune, drifts when detuned</div>
+  <canvas id="tunercanvas" class="tunercanvas"></canvas>
+  <div class="tuner_captionrow">
+    <span id="tuner_caption">equal temperament &middot; a = 440.0 Hz</span>
+    <span>confidence: <span id="confdisplay">0 %</span></span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Parameters</h2>
+  <div class="ctlgrid">
+    <div class="ctl">
+      <label for="ctl_f0">reference pitch f0 [Hz]</label>
+      <input type="number" id="ctl_f0" min="100" max="1000" step="0.1" value="440">
+    </div>
+    <div class="ctl">
+      <label for="ctl_tau">smoothing time constant tau [s]</label>
+      <div class="ctlrow2">
+        <input type="range" id="ctl_tau" min="0" max="1" step="0.005" value="0.05">
+        <span class="ctldisp" id="ctl_tau.disp"></span>
+      </div>
+    </div>
+    <div class="ctl">
+      <label for="ctl_tuning">tuning temperament</label>
+      <select id="ctl_tuning"></select>
+    </div>
+    <div class="ctl">
+      <label for="ctl_wlen">window length wlen (FFT = 4&times;wlen)</label>
+      <select id="ctl_wlen">
+        <option value="1024">1024 (FFT 4096)</option>
+        <option value="2048" selected>2048 (FFT 8192)</option>
+        <option value="4096">4096 (FFT 16384)</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="ctl_fmin">minimal frequency [Hz]</label>
+      <input type="number" id="ctl_fmin" min="20" max="2000" step="1" value="40">
+    </div>
+    <div class="ctl">
+      <label for="ctl_fmax">maximal frequency [Hz]</label>
+      <input type="number" id="ctl_fmax" min="100" max="12000" step="1" value="4000">
+    </div>
+    <div class="ctl">
+      <label for="ctl_keepnote">note hysteresis [updates]</label>
+      <input type="number" id="ctl_keepnote" min="0" max="20" step="1" value="5">
+    </div>
+    <div class="ctl">
+      <label for="ctl_strobeperiods">strobe periods</label>
+      <input type="number" id="ctl_strobeperiods" min="1" max="10" step="0.5" value="4">
+    </div>
+  </div>
+</div>
+
+<details class="card" id="about">
+  <summary>About this prototype</summary>
+  <ul>
+    <li>Microphone access: opening the file directly (<code>file://</code>) works in Firefox;
+      Chromium-based browsers require the file to be served via <code>https://</code> or
+      <code>localhost</code>.</li>
+    <li>Algorithm: every wlen samples, Hann-windowed segments of length 4*wlen of x[n] and of
+      x[n-1] are transformed (both real spectra are obtained from a single complex FFT). The
+      phase difference of both spectra is the phase advance per sample, i.e. the exact
+      instantaneous frequency of each bin without phase unwrapping. The unit phase increment is
+      low-passed per bin; its angle is the averaged instantaneous frequency, its magnitude the
+      vector strength. Bins vote for MIDI pitch buckets with weight intensity*vectorstrength,
+      harmonic weights are folded onto the fundamental (ratios 4, 3, 2), and the bucket with the
+      highest weight wins.</li>
+    <li>The strobe display shows strobeperiods periods of the reference frequency of the
+      detected note (including the temperament correction). It is stationary when the played
+      note is in tune and drifts when it is detuned.</li>
+    <li>Differences to the C++ plugin: the analysis runs in an AudioWorklet instead of JACK,
+      and OSC output is replaced by direct display updates (the values correspond to the OSC
+      messages /tuner and /tuner/strobe). The tuning tables are taken verbatim from
+      tascarmod_tuner.cc; in both implementations the bin range for fmin/fmax is mapped with
+      the actual FFT length 4*wlen.</li>
+  </ul>
+</details>
+
+<script type="text/tunerworklet" id="tunerworklet">
+// ---------------------------------------------------------------------------
+// DSP core of the TASCAR tuner HTML/JS prototype.
+//
+// JavaScript port of the pitch detection algorithm of
+//   tascar/plugins/src/tascarmod_tuner.cc (TASCAR, http://tascar.org/,
+//   GNU GPL v3 or later, (c) Giso Grimm).
+//
+// Algorithm (cf. tuner_t::inner_process()):
+// - Every hop of wlen samples, two Hann-windowed spectra of length 4*wlen are
+//   computed: one of the input signal x[n], one of x[n-1] (one sample delay).
+// - The phase difference arg(X1[k]*conj(X2[k])) of both spectra is the phase
+//   advance per sample, i.e. the exact instantaneous frequency of bin k
+//   (unambiguous for 0 < f < fs/2, no phase unwrapping required).
+// - The unit phase increment is low-passed per bin (complex one-pole). The
+//   angle of the filter state is the averaged instantaneous frequency, its
+//   magnitude is the vector strength (a stationarity/confidence measure).
+// - Bins vote for MIDI pitch buckets with weight intensity*vectorstrength,
+//   harmonic weights are folded onto the fundamental (ratios 4, 3, 2), and the
+//   bucket with the highest weight wins.
+// - A strobe display buffer accumulates the input waveform over
+//   strobeperiods periods of the reference frequency of the detected note.
+//
+// This file is embedded into tuner.html and loaded as an AudioWorklet. It is
+// kept as a separate file only for testing purposes.
+// ---------------------------------------------------------------------------
+
+class FFT {
+  // Iterative radix-2 Cooley-Tukey FFT, in-place, decimation in time,
+  // phase-preserving (complex input/output as Float64Array pairs).
+  constructor(n) {
+    this.n = n;
+    this.rev = new Uint32Array(n);
+    for(let i = 0; i < n; i++) {
+      let r = 0, x = i;
+      for(let b = 1; b < n; b <<= 1) { r = (r << 1) | (x & 1); x >>= 1; }
+      this.rev[i] = r;
+    }
+    this.cos = new Float64Array(n / 2);
+    this.sin = new Float64Array(n / 2);
+    for(let i = 0; i < n / 2; i++) {
+      this.cos[i] = Math.cos(2 * Math.PI * i / n);
+      this.sin[i] = Math.sin(2 * Math.PI * i / n);
+    }
+  }
+  run(re, im) {
+    const n = this.n, rev = this.rev, cos = this.cos, sin = this.sin;
+    for(let i = 0; i < n; i++) {
+      const j = rev[i];
+      if(j > i) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for(let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1, step = n / len;
+      for(let base = 0; base < n; base += len) {
+        for(let j = 0; j < half; j++) {
+          const k = j * step;
+          const wr = cos[k], wi = -sin[k];
+          const p = base + j, q = p + half;
+          const xr = re[q] * wr - im[q] * wi;
+          const xi = re[q] * wi + im[q] * wr;
+          re[q] = re[p] - xr; im[q] = im[p] - xi;
+          re[p] += xr;        im[p] += xi;
+        }
+      }
+    }
+  }
+}
+
+class TunerCore {
+  // Port of tuner_t::inner_process() of tascarmod_tuner.cc.
+  constructor(opts) {
+    const o = opts || {};
+    this.fs = o.fs || 48000;
+    this.wlen = o.wlen || 2048;
+    this.f0 = (o.f0 !== undefined) ? o.f0 : 440;
+    this.tau = (o.tau !== undefined) ? o.tau : 0.05;
+    this.fmin = (o.fmin !== undefined) ? o.fmin : 40;
+    this.fmax = (o.fmax !== undefined) ? o.fmax : 4000;
+    this.pitchcorr = o.pitchcorr || [0];
+    this.strobeperiods = (o.strobeperiods !== undefined) ? o.strobeperiods : 4;
+    this.keepnote = (o.keepnote !== undefined) ? o.keepnote : 5;
+    this.pitch_ratios = [4, 3, 2];
+    const W = this.wlen, N = 4 * W;
+    this.N = N;
+    this.fft = new FFT(N);
+    this.win = new Float64Array(N);
+    for(let k = 0; k < N; k++)
+      this.win[k] = 0.5 - 0.5 * Math.cos(2 * Math.PI * k / N);
+    this.bufA = new Float32Array(N); // analysis buffer, signal x[n]
+    this.bufB = new Float32Array(N); // analysis buffer, signal x[n-1]
+    this.re1 = new Float64Array(N); this.im1 = new Float64Array(N);
+    this.re2 = new Float64Array(N); this.im2 = new Float64Array(N);
+    this.hopbuf = new Float32Array(W);
+    this.hopfill = 0;
+    this.last = 0; // carries x[n-1] across hop boundaries
+    const nb = N / 2 + 1;
+    this.stR = new Float64Array(nb); // low-passed phase increment, real part
+    this.stI = new Float64Array(nb); // low-passed phase increment, imag part
+    this.cumP = new Float64Array(256);  // weighted frequency per pitch bucket
+    this.cumW = new Float64Array(256);  // weight per pitch bucket
+    this.cumVS = new Float64Array(256); // weighted vector strength
+    this.strobebufferlen = (o.strobebufferlen !== undefined) ? o.strobebufferlen : 50;
+    this.strobebuffer = new Float32Array(this.strobebufferlen);
+    this.strobesend = new Float32Array(this.strobebufferlen);
+    this.strobe_currentperiod = 1.0;
+    this.strobe_buffertime = 0.0;
+    this.strobe_bincount = 0;
+    this.strobe_avg_amplitude = 0.0;
+    this.strobebuffer_index_prev = 0;
+    this.i_note_prev = 0;
+    this.note_accept_counter = 0;
+    this.updateBinRange();
+  }
+  updateBinRange() {
+    // Bin range mapped with the actual FFT length 4*wlen, as in
+    // tascarmod_tuner.cc: analyze the first bin at or above fmin, but never
+    // the DC bin; include the bin containing fmax, but never exceed the
+    // spectrum size:
+    this.bin_min = Math.max(1, Math.ceil(this.fmin * this.N / this.fs));
+    this.bin_max = Math.min(this.N / 2 + 1, Math.floor(this.fmax * this.N / this.fs) + 1);
+    if(this.bin_max <= this.bin_min)
+      this.bin_max = this.bin_min + 1;
+  }
+  freq2pitchInt(f) {
+    let idx = Math.round(12 * Math.log2(Math.max(f, 1e-6) / this.f0) + 69);
+    if(!(idx > 0)) // catches NaN and negative values, as the C++ clamping does
+      idx = 0;
+    if(idx > 255)
+      idx = 255;
+    return idx;
+  }
+  // Push a single input sample. onresult is called once per hop (every wlen
+  // samples) with the current estimate.
+  push(x, onresult) {
+    // strobe buffer update, cf. inner_process() of tascarmod_tuner.cc:
+    this.strobe_buffertime += 1 / this.fs;
+    while(this.strobe_buffertime > this.strobe_currentperiod)
+      this.strobe_buffertime -= this.strobe_currentperiod;
+    let sidx = Math.floor(this.strobe_buffertime / this.strobe_currentperiod *
+                          this.strobebufferlen);
+    if(sidx > this.strobebufferlen - 1)
+      sidx = this.strobebufferlen - 1;
+    this.strobe_avg_amplitude += x;
+    this.strobe_bincount++;
+    if(this.strobebuffer_index_prev !== sidx) {
+      this.strobebuffer_index_prev = sidx;
+      if(this.strobe_bincount)
+        this.strobe_avg_amplitude /= this.strobe_bincount;
+      if(!isFinite(this.strobebuffer[sidx]))
+        this.strobebuffer[sidx] = 0;
+      else
+        this.strobebuffer[sidx] *= 0.5;
+      this.strobebuffer[sidx] += 0.5 * this.strobe_avg_amplitude;
+      this.strobe_avg_amplitude = 0;
+      this.strobe_bincount = 0;
+    }
+    // hop accumulation and spectral analysis:
+    this.hopbuf[this.hopfill++] = x;
+    if(this.hopfill >= this.wlen) {
+      this.hopfill = 0;
+      if(onresult)
+        onresult(this.analyse());
+    }
+  }
+  analyse() {
+    const W = this.wlen, N = this.N, fs = this.fs;
+    const bufA = this.bufA, bufB = this.bufB, hop = this.hopbuf;
+    // shift analysis buffers by one hop, append new data:
+    bufA.copyWithin(0, W);
+    bufB.copyWithin(0, W);
+    for(let k = 0; k < W; k++)
+      bufA[N - W + k] = hop[k];
+    // bufB carries x[n-1] at the same window positions:
+    bufB[N - W] = this.last;
+    for(let k = 1; k < W; k++)
+      bufB[N - W + k] = hop[k - 1];
+    this.last = hop[W - 1];
+    const re1 = this.re1, im1 = this.im1, re2 = this.re2, im2 = this.im2;
+    const win = this.win;
+    // Both analysis signals are real, so they are packed into one complex FFT
+    // (z[n] = bufA[n] + i*bufB[n]  =>  Z[k] = A[k] + i*B[k]) and separated
+    // afterwards. This is numerically identical to the two real-to-complex
+    // FFTs of tascarmod_tuner.cc, but needs only half of the FFT time:
+    for(let k = 0; k < N; k++) {
+      re1[k] = win[k] * bufA[k];
+      im1[k] = win[k] * bufB[k];
+    }
+    this.fft.run(re1, im1);
+    // separate the half spectra A = X1 (of x[n]) and B = X2 (of x[n-1]):
+    // A[k] = (Z[k] + conj(Z[N-k]))/2,  B[k] = (Z[k] - conj(Z[N-k]))/(2i)
+    for(let k = 0; k <= N / 2; k++) {
+      const k2 = (N - k) % N;
+      const zr1 = re1[k], zi1 = im1[k], zr2 = re1[k2], zi2 = im1[k2];
+      re1[k] = 0.5 * (zr1 + zr2); im1[k] = 0.5 * (zi1 - zi2); // X1[k]
+      re2[k] = 0.5 * (zi1 + zi2); im2[k] = 0.5 * (zr2 - zr1); // X2[k]
+    }
+    // complex one-pole low-pass of the phase increment, update rate fs/wlen:
+    const c1 = Math.exp(-1 / (Math.max(this.tau, 1e-9) * fs / W));
+    const c2 = 1 - c1;
+    this.cumP.fill(0); this.cumW.fill(0); this.cumVS.fill(0);
+    const kmin = this.bin_min, kmax = Math.min(this.bin_max, N / 2 + 1);
+    const stR = this.stR, stI = this.stI;
+    for(let k = kmin; k < kmax; k++) {
+      // X1 * conj(X2): phase advance per sample of bin k:
+      let dr = re1[k] * re2[k] + im1[k] * im2[k];
+      let di = im1[k] * re2[k] - re1[k] * im2[k];
+      const intensity = Math.hypot(dr, di);
+      if(intensity > 0) { dr /= intensity; di /= intensity; }
+      stR[k] = c1 * stR[k] + c2 * dr;
+      stI[k] = c1 * stI[k] + c2 * di;
+      const vectorstrength = Math.hypot(stR[k], stI[k]);
+      const instfreq = Math.atan2(stI[k], stR[k]) * fs / (2 * Math.PI);
+      const idx = this.freq2pitchInt(instfreq);
+      const weight = intensity * vectorstrength;
+      this.cumP[idx] += weight * instfreq;
+      this.cumW[idx] += weight;
+      this.cumVS[idx] += weight * vectorstrength;
+    }
+    for(let k = 0; k < 256; k++) {
+      if(this.cumW[k] > 0) {
+        this.cumP[k] /= this.cumW[k];
+        this.cumVS[k] /= this.cumW[k];
+      }
+    }
+    // harmonic folding: move weights of harmonics to the fundamental:
+    for(let k = 0; k < 256; k++) {
+      for(let ri = 0; ri < this.pitch_ratios.length; ri++) {
+        const f_new = this.cumP[k] / this.pitch_ratios[ri];
+        if(f_new > this.fmin) {
+          const idx_new = this.freq2pitchInt(f_new);
+          if(this.cumW[idx_new] > 0.01 * this.cumW[k]) {
+            this.cumW[idx_new] += this.cumW[k];
+            this.cumW[k] = 0;
+          }
+        }
+      }
+    }
+    // use pitch with highest intensity:
+    let intensity_max = 0, ifreq_max = 0, confidence_max = 0;
+    for(let k = 0; k < 256; k++) {
+      if(this.cumW[k] > intensity_max) {
+        ifreq_max = this.cumP[k];
+        intensity_max = this.cumW[k];
+        confidence_max = this.cumVS[k];
+      }
+    }
+    if((ifreq_max < this.fmin) || (ifreq_max > this.fmax)) {
+      ifreq_max = Math.min(this.fmax, Math.max(this.fmin, ifreq_max));
+      confidence_max = 0;
+    }
+    // note, octave, cents deviation, temperament, note hysteresis:
+    const v_note = Math.min(255, Math.max(0, 12 * Math.log2(Math.max(ifreq_max, 1e-6) / this.f0) + 69));
+    let i_note = Math.round(v_note);
+    if(this.keepnote) {
+      if(i_note !== this.i_note_prev) {
+        if(this.note_accept_counter) {
+          this.note_accept_counter--;
+          i_note = this.i_note_prev;
+        } else {
+          this.note_accept_counter = this.keepnote;
+          this.i_note_prev = i_note;
+        }
+      }
+    }
+    let v_delta = 100 * (v_note - i_note);
+    const i_oct = Math.floor(i_note / 12);
+    const i_note_disp = i_note - 12 * i_oct;
+    const v_octave = i_oct - 5;
+    const nc = this.pitchcorr.length;
+    const i_note_corr = ((i_note_disp % nc) + nc) % nc;
+    let f_ref = this.f0 * Math.pow(2, (i_note_disp + 12 * (v_octave + 5) - 69) / 12 +
+                                   this.pitchcorr[i_note_corr] / 1200);
+    f_ref = Math.min(this.fmax, Math.max(this.fmin, f_ref));
+    this.strobe_currentperiod = this.strobeperiods / f_ref;
+    v_delta -= this.pitchcorr[i_note_corr];
+    // normalized strobe buffer:
+    let maxabs = 1e-6;
+    for(let k = 0; k < this.strobebufferlen; k++) {
+      const a = Math.abs(this.strobebuffer[k]);
+      if(a > maxabs) maxabs = a;
+    }
+    for(let k = 0; k < this.strobebufferlen; k++)
+      this.strobesend[k] = this.strobebuffer[k] / maxabs;
+    return {
+      freq: ifreq_max,
+      note: i_note_disp,
+      octave: v_octave,
+      delta: v_delta,
+      confidence: confidence_max,
+      strobe: this.strobesend
+    };
+  }
+}
+
+// AudioWorklet wrapper: -------------------------------------------------------
+
+class TunerProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const o = (options && options.processorOptions) || {};
+    this.core = new TunerCore({
+      fs: sampleRate,
+      wlen: o.wlen, f0: o.f0, tau: o.tau, fmin: o.fmin, fmax: o.fmax,
+      pitchcorr: o.pitchcorr, strobeperiods: o.strobeperiods,
+      keepnote: o.keepnote, strobebufferlen: o.strobebufferlen
+    });
+    this._cb = (res) => {
+      this.port.postMessage({
+        type: 'tuner',
+        freq: res.freq, note: res.note, octave: res.octave,
+        delta: res.delta, confidence: res.confidence,
+        strobe: res.strobe
+      });
+    };
+    this.port.onmessage = (e) => {
+      const m = e.data || {};
+      if(m.type !== 'set')
+        return;
+      if(typeof m.f0 === 'number') this.core.f0 = m.f0;
+      if(typeof m.tau === 'number') this.core.tau = m.tau;
+      if(typeof m.fmin === 'number') { this.core.fmin = m.fmin; this.core.updateBinRange(); }
+      if(typeof m.fmax === 'number') { this.core.fmax = m.fmax; this.core.updateBinRange(); }
+      if(typeof m.keepnote === 'number') this.core.keepnote = m.keepnote;
+      if(typeof m.strobeperiods === 'number') this.core.strobeperiods = m.strobeperiods;
+      if(m.pitchcorr) this.core.pitchcorr = m.pitchcorr;
+    };
+  }
+  process(inputs) {
+    const inp = inputs[0];
+    if(inp && inp[0] && inp[0].length) {
+      const ch = inp[0], core = this.core, cb = this._cb;
+      for(let i = 0; i < ch.length; i++)
+        core.push(ch[i], cb);
+    }
+    return true;
+  }
+}
+registerProcessor('tuner-processor', TunerProcessor);
+</script>
+<script>
+'use strict';
+/* Main thread of the tuner prototype: audio graph, UI and parameter handling.
+   The DSP core (FFT + TunerCore + TunerProcessor) is embedded in the script
+   tag with id "tunerworklet" and loaded as an AudioWorklet module. */
+
+// Temperament tables, ported from tascarmod_tuner.cc:
+var TUNING_TABLE = {
+  'equal': [0.0],
+  // tuning tables taken from tascarmod_tuner.cc (cent deviations from equal
+  // temperament, indexed by semitone with 0 = c, a' tuned to exactly f0):
+  'werckmeister3': [11.730, 1.955, 3.910, 5.865, 1.955, 9.775, 0.0, 7.820, 3.910, 0.0, 7.820, 3.910],
+  'meantone4': [10.265, -13.686, 3.422, 20.53, -3.421, 13.686, -10.265, 6.843, -17.108, 0.0, 17.108, -6.843],
+  'meantone6': [5.865, -7.820, 1.955, 11.730, -1.955, 7.820, -5.865, 3.910, -9.775, 0.0, 9.775, -3.910],
+  'vallotti': [5.865, 0.0, 1.955, 3.91, -1.955, 7.82, -1.955, 3.91, 1.955, 0.0, 5.865, -3.91],
+  'Bach-Kellner1977': [8.211, 1.369, 2.737, 4.106, 1.369, 6.843, 0.0, 5.474, 2.737, 0.0, 5.474, 2.737],
+  'Neidhardt-1724-GrosseStadt': [5.865, 1.955, 1.955, 3.910, 0.0, 3.910, 1.955, 1.955, 1.955, 0.0, 3.910, 1.955],
+  'meantone4#': [10.265, -13.686, 3.422, -20.529, -3.421, 13.686, -10.265, 6.843, -17.108, 0.0, -23.951, -6.843],
+  'meantone4b': [10.265, 27.373, 3.422, 20.530, -3.421, 13.686, 30.794, 6.843, 23.951, 0.0, 17.108, -6.843]
+};
+var TUNING_LABEL = {
+  'equal': 'equal temperament',
+  'werckmeister3': 'Werckmeister 3',
+  'meantone4': '1/4 comma meantone',
+  'meantone6': '1/6 comma meantone (Silbermann)',
+  'vallotti': 'Vallotti',
+  'Bach-Kellner1977': 'Bach-Kellner (1977)',
+  'Neidhardt-1724-GrosseStadt': 'Neidhardt (1724) Grosse Stadt',
+  'meantone4#': '1/4 comma meantone, sharps',
+  'meantone4b': '1/4 comma meantone, flats'
+};
+// note labels, cf. ovclient.js:
+var NOTE_LABELS_DEFAULT = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+function noteLabelsFor(tuning) {
+  switch(tuning) {
+    case 'werckmeister3':
+    case 'meantone4':
+    case 'Bach-Kellner1977':
+      return ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+    case 'meantone4#':
+      return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    case 'meantone4b':
+      return ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+    default:
+      return NOTE_LABELS_DEFAULT;
+  }
+}
+
+// state:
+var params = { f0: 440, tau: 0.05, tuning: 'equal', wlen: 2048, fmin: 40, fmax: 4000,
+               keepnote: 5, strobeperiods: 4 };
+var audioctx = null, workletnode = null, mediasrc = null, mutegain = null, micstream = null;
+var running = false;
+var strobebuffer = new Float32Array(50);
+var noteLabels = NOTE_LABELS_DEFAULT.slice();
+var workletURL = null;
+
+function getid(id) { return document.getElementById(id); }
+
+function setStatus(msg, iserr) {
+  var el = getid('status');
+  el.textContent = msg;
+  el.style.color = iserr ? 'var(--bad)' : 'var(--muted)';
+  getid('statusdot').classList.toggle('on', running);
+}
+
+function updateStatus() {
+  if(!running) { setStatus('stopped'); return; }
+  setStatus('running: ' + audioctx.sampleRate + ' Hz, FFT ' + (4 * params.wlen) + ' pts, ' +
+            'analysis band ' + params.fmin.toFixed(0) + '-' + params.fmax.toFixed(0) + ' Hz');
+}
+
+function getWorkletURL() {
+  if(!workletURL) {
+    var src = getid('tunerworklet').textContent;
+    workletURL = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+  }
+  return workletURL;
+}
+
+function workletOptions() {
+  return {
+    wlen: params.wlen, f0: params.f0, tau: params.tau,
+    fmin: params.fmin, fmax: params.fmax, keepnote: params.keepnote,
+    strobeperiods: params.strobeperiods,
+    pitchcorr: TUNING_TABLE[params.tuning] || [0]
+  };
+}
+
+// create audio context, worklet node and silent output connection:
+async function ensureGraph() {
+  if(running) return true;
+  try {
+    audioctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    await audioctx.audioWorklet.addModule(getWorkletURL());
+    await audioctx.resume();
+    workletnode = new AudioWorkletNode(audioctx, 'tuner-processor',
+                                       { processorOptions: workletOptions() });
+    workletnode.port.onmessage = onWorkletMessage;
+    mutegain = audioctx.createGain();
+    mutegain.gain.value = 0; // analysis only, no monitoring output
+    workletnode.connect(mutegain);
+    mutegain.connect(audioctx.destination);
+    running = true;
+    return true;
+  } catch(e) {
+    setStatus('audio error: ' + e.message, true);
+    tunerStopCleanup();
+    return false;
+  }
+}
+
+function tunerStopCleanup() {
+  if(workletnode) { workletnode.port.onmessage = null; workletnode.disconnect(); workletnode = null; }
+  if(mediasrc) { mediasrc.disconnect(); mediasrc = null; }
+  if(mutegain) { mutegain.disconnect(); mutegain = null; }
+  if(micstream) { micstream.getTracks().forEach(function(t) { t.stop(); }); micstream = null; }
+  if(audioctx) { audioctx.close(); audioctx = null; }
+  running = false;
+  getid('btn_start').textContent = 'Start microphone';
+}
+
+function tunerStop() {
+  tunerStopCleanup();
+  updateStatus();
+  strobebuffer = new Float32Array(50);
+  tuner_draw();
+  setDisplayInactive();
+}
+
+async function toggleMic() {
+  if(running) {
+    tunerStop();
+    return;
+  }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus('microphone not available (in Chromium-based browsers the file must be served via https:// or localhost)', true);
+    return;
+  }
+  setStatus('requesting microphone...');
+  try {
+    micstream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+               channelCount: 1 }
+    });
+  } catch(e) {
+    setStatus('microphone error: ' + e.message, true);
+    return;
+  }
+  if(!await ensureGraph()) {
+    micstream.getTracks().forEach(function(t) { t.stop(); });
+    micstream = null;
+    return;
+  }
+  mediasrc = audioctx.createMediaStreamSource(micstream);
+  mediasrc.connect(workletnode);
+  getid('btn_start').textContent = 'Stop microphone';
+  updateStatus();
+}
+
+// re-create the worklet node (needed after a change of wlen):
+function rebuildWorklet() {
+  if(!running) return;
+  workletnode.port.onmessage = null;
+  workletnode.disconnect();
+  if(mediasrc) mediasrc.disconnect();
+  workletnode = new AudioWorkletNode(audioctx, 'tuner-processor',
+                                     { processorOptions: workletOptions() });
+  workletnode.port.onmessage = onWorkletMessage;
+  if(mediasrc) mediasrc.connect(workletnode);
+  workletnode.connect(mutegain);
+}
+
+function postParams(keys) {
+  if(!workletnode) return;
+  var m = { type: 'set' };
+  for(var k = 0; k < keys.length; k++) m[keys[k]] = params[keys[k]];
+  workletnode.port.postMessage(m);
+}
+
+// message from the worklet, values as in the OSC message /tuner of
+// tascarmod_tuner.cc (freq, note, octave, delta, confidence):
+function onWorkletMessage(e) {
+  var d = e.data;
+  if(!d || d.type !== 'tuner') return;
+  strobebuffer = d.strobe;
+  tuner_draw();
+  var conf = Math.max(0, Math.min(1, d.confidence));
+  gaugeState.delta = d.delta;
+  gaugeState.conf = conf;
+  gaugeState.active = true;
+  gauge_draw();
+  var el_note = getid('tuner_note');
+  var el_oct = getid('tuner_octave');
+  var el_freq = getid('tuner_freqdisplay');
+  var el_delta = getid('tuner_deltadisplay');
+  var col = tuneColorCss(Math.abs(d.delta));
+  var dim = Math.sqrt(conf);
+  el_note.textContent = (d.note >= 0 && d.note < 12) ? noteLabels[d.note] : '--';
+  el_note.style.opacity = dim;
+  el_note.style.color = conf > 0.01 ? col : '';
+  el_oct.textContent = 'oct. ' + d.octave;
+  el_oct.style.opacity = dim;
+  el_freq.textContent = d.freq.toFixed(1) + ' Hz';
+  el_freq.style.opacity = dim;
+  el_delta.textContent = (d.delta < 0 ? '\u2212' : '+') + Math.abs(d.delta).toFixed(0) +
+                         ' Cent';
+  el_delta.style.opacity = dim;
+  el_delta.style.color = conf > 0.01 ? col : '';
+  getid('confdisplay').textContent = (100 * conf).toFixed(0) + ' %';
+}
+
+function setDisplayInactive() {
+  gaugeState.active = false;
+  gaugeState.conf = 0;
+  gauge_draw();
+  var el_note = getid('tuner_note');
+  el_note.textContent = '--';
+  el_note.style.opacity = 1;
+  el_note.style.color = '';
+  getid('tuner_octave').textContent = '';
+  var el_freq = getid('tuner_freqdisplay');
+  el_freq.textContent = '--';
+  el_freq.style.opacity = 1;
+  var el_delta = getid('tuner_deltadisplay');
+  el_delta.textContent = '--';
+  el_delta.style.opacity = 1;
+  el_delta.style.color = '';
+  getid('confdisplay').textContent = '0 %';
+}
+
+// strobe display, cf. tuner_draw() of tmp/ovclient.js:
+function tuner_draw() {
+  var canvas = getid('tunercanvas');
+  if(!canvas) return;
+  var w = canvas.clientWidth;
+  if(!(w > 10)) w = 300;
+  canvas.width = w;
+  canvas.height = Math.max(40, Math.round(0.12 * w));
+  var ctx = canvas.getContext('2d');
+  var gradient = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  var r_back = 20, g_back = 44, b_back = 27;
+  var r_front = 241, g_front = 236, b_front = 208;
+  for(var x = 0; x < strobebuffer.length; x++) {
+    var w = 0.5 * strobebuffer[strobebuffer.length - x - 1] + 0.5;
+    if(!isNaN(w)) {
+      var r = Math.min(255, Math.max(0, w * r_front + (1 - w) * r_back));
+      var g = Math.min(255, Math.max(0, w * g_front + (1 - w) * g_back));
+      var b = Math.min(255, Math.max(0, w * b_front + (1 - w) * b_back));
+      gradient.addColorStop(x / strobebuffer.length, 'rgb(' + r + ',' + g + ',' + b + ')');
+    }
+  }
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// cents gauge: needle on a -50..+50 cent scale (replaces the former meters):
+var gaugeState = { delta: 0, conf: 0, active: false };
+
+function tuneColorCss(acent) {
+  if(acent < 5) return '#3ecf8e';   // in tune
+  if(acent < 15) return '#f5b944';  // close
+  return '#f26d6d';                 // off
+}
+
+function gauge_draw() {
+  var canvas = getid('tunergauge');
+  if(!canvas) return;
+  var w = canvas.clientWidth;
+  if(!(w > 10)) w = 300;
+  canvas.width = w;
+  canvas.height = 110;
+  var ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, 110);
+  var range = 50;
+  var margin = Math.max(34, 0.07 * w);
+  var x0 = margin, x1 = w - margin;
+  var xOf = function(c) { return x0 + (c + range) / (2 * range) * (x1 - x0); };
+  var ybase = 64;
+  // green zone around zero:
+  ctx.fillStyle = 'rgba(62, 207, 142, 0.15)';
+  ctx.fillRect(xOf(-5), ybase - 24, xOf(5) - xOf(-5), 24);
+  // baseline and ticks:
+  ctx.strokeStyle = 'rgba(152, 162, 174, 0.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x0, ybase);
+  ctx.lineTo(x1, ybase);
+  ctx.stroke();
+  ctx.font = '11px Helvetica, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(152, 162, 174, 0.9)';
+  for(var c = -50; c <= 50; c += 5) {
+    var major = (c % 25 === 0);
+    var x = xOf(c);
+    ctx.beginPath();
+    ctx.moveTo(x, ybase);
+    ctx.lineTo(x, ybase - (major ? 14 : 7));
+    ctx.stroke();
+    if(major)
+      ctx.fillText((c > 0 ? '+' : '') + c, x, ybase + 16);
+  }
+  // center line:
+  ctx.strokeStyle = 'rgba(62, 207, 142, 0.7)';
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), ybase - 28);
+  ctx.lineTo(xOf(0), ybase + 2);
+  ctx.stroke();
+  // flat/sharp hints:
+  ctx.fillStyle = 'rgba(152, 162, 174, 0.55)';
+  ctx.textAlign = 'left';
+  ctx.fillText('flat', x0, ybase - 30);
+  ctx.textAlign = 'right';
+  ctx.fillText('sharp', x1, ybase - 30);
+  // needle:
+  if(gaugeState.active && gaugeState.conf > 0.01) {
+    var d = Math.max(-range, Math.min(range, gaugeState.delta));
+    var xn = xOf(d);
+    var col = tuneColorCss(Math.abs(gaugeState.delta));
+    ctx.globalAlpha = 0.25 + 0.75 * gaugeState.conf;
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(xn, ybase + 4);
+    ctx.lineTo(xn, ybase - 36);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(xn, ybase + 9, 5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function updateCaption() {
+  getid('tuner_caption').textContent = (TUNING_LABEL[params.tuning] || params.tuning) +
+    ' \u00b7 a = ' + params.f0.toFixed(1) + ' Hz';
+}
+
+// parameter controls:
+function bindRange(id, key, fmt, keys, extra) {
+  var el = getid(id);
+  var disp = getid(id + '.disp');
+  el.value = params[key];
+  disp.textContent = fmt(params[key]);
+  el.addEventListener('input', function() {
+    params[key] = parseFloat(el.value);
+    disp.textContent = fmt(params[key]);
+    if(extra) extra(params[key]);
+    if(keys) postParams(keys);
+  });
+}
+
+function init() {
+  // temperament select:
+  var sel = getid('ctl_tuning');
+  Object.keys(TUNING_TABLE).forEach(function(t) {
+    var opt = document.createElement('option');
+    opt.value = t;
+    opt.textContent = TUNING_LABEL[t] || t;
+    if(t === params.tuning) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', function() {
+    params.tuning = sel.value;
+    noteLabels = noteLabelsFor(params.tuning);
+    updateCaption();
+    if(workletnode)
+      workletnode.port.postMessage({ type: 'set', pitchcorr: TUNING_TABLE[params.tuning] || [0] });
+  });
+  // window length (requires re-creation of the analysis node):
+  var selw = getid('ctl_wlen');
+  selw.value = String(params.wlen);
+  selw.addEventListener('change', function() {
+    params.wlen = parseInt(selw.value, 10);
+    rebuildWorklet();
+    updateStatus();
+  });
+  // reference pitch, entered as text (range as in tascarmod_tuner.cc: [100,1000] Hz):
+  var el_f0 = getid('ctl_f0');
+  function applyF0() {
+    var v = parseFloat(el_f0.value);
+    if(!(v > 0)) v = 440;
+    if(v < 100) v = 100;
+    if(v > 1000) v = 1000;
+    params.f0 = v;
+    el_f0.value = v;
+    updateCaption();
+    postParams(['f0']);
+  }
+  el_f0.addEventListener('change', applyF0);
+  bindRange('ctl_tau', 'tau', function(v) { return 'tau = ' + v.toFixed(3) + ' s'; }, ['tau']);
+  // frequency range:
+  var el_fmin = getid('ctl_fmin'), el_fmax = getid('ctl_fmax');
+  function applyFRange() {
+    var fmin = parseFloat(el_fmin.value), fmax = parseFloat(el_fmax.value);
+    if(!(fmin > 0)) fmin = 1;
+    if(!(fmax > fmin)) fmax = fmin + 1;
+    var ny = audioctx ? audioctx.sampleRate / 2 : 24000;
+    if(fmax > ny) fmax = ny;
+    params.fmin = fmin;
+    params.fmax = fmax;
+    el_fmin.value = fmin;
+    el_fmax.value = fmax;
+    postParams(['fmin', 'fmax']);
+    updateStatus();
+  }
+  el_fmin.addEventListener('change', applyFRange);
+  el_fmax.addEventListener('change', applyFRange);
+  // note hysteresis:
+  var el_kn = getid('ctl_keepnote');
+  el_kn.addEventListener('change', function() {
+    var v = Math.round(parseFloat(el_kn.value));
+    if(!(v >= 0)) v = 0;
+    if(v > 20) v = 20;
+    params.keepnote = v;
+    el_kn.value = v;
+    postParams(['keepnote']);
+  });
+  // strobe periods:
+  var el_sp = getid('ctl_strobeperiods');
+  el_sp.addEventListener('change', function() {
+    var v = parseFloat(el_sp.value);
+    if(!(v >= 0.5)) v = 0.5;
+    if(v > 10) v = 10;
+    params.strobeperiods = v;
+    el_sp.value = v;
+    postParams(['strobeperiods']);
+  });
+  getid('btn_start').addEventListener('click', toggleMic);
+  window.addEventListener('resize', function() { tuner_draw(); gauge_draw(); });
+  tuner_draw();
+  updateCaption();
+  setDisplayInactive();
+}
+
+init();
+
+</script>
+</body>
+</html>
