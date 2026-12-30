@@ -187,24 +187,44 @@ tuner_vars_t::tuner_vars_t(const TASCAR::module_cfg_t& cfg)
     : TASCAR::module_base_t(cfg)
 {
   std::map<std::string, std::vector<float>> tuningtable;
-  // http://www.instrument-tuner.com/temperaments_de.html
+  // Tuning tables: cent deviations from equal temperament, indexed by
+  // semitone with 0 = c. As in the source
+  // http://www.instrument-tuner.com/temperaments_de.html the deviation of a' is zero,
+  // i.e. a' is tuned to exactly f0. Note that the source page claims to
+  // reference its tables to c, but its data is referenced to a'.
+  // Corrections with respect to the source page (which contains errors):
+  // - Werckmeister III: the page's "Werckmeister III" row is inconsistent
+  //   (c and a are both 0) and implies a widened fifth; it does not describe
+  //   Werckmeister's 1/4-comma temperament. The values below are the page's
+  //   "Werckmeister I" row, which is the correct Werckmeister III
+  //   temperament (C-G, G-D, D-A and B-F# narrowed by 1/4 Pythagorean
+  //   comma, remaining fifths pure).
+  // - meantone6: 1/6-Pythagorean-comma meantone, taken unchanged from the
+  //   page's "Silbermann (1/6)" row (the previous values were a corrupted
+  //   copy containing musically impossible widened fifths).
+  // - Bach-Kellner1977: Kellner's temperament narrows the fifths C-G, G-D,
+  //   D-A and B-F# by 1/5 Pythagorean comma and distributes the remaining
+  //   fifth of the comma over the other eight fifths (1/40 comma each). The
+  //   page's row narrows A-E by the full 1/5 comma and leaves seven fifths
+  //   pure instead.
   tuningtable["equal"] = {0.0f};
-  tuningtable["werkmeister3"] = {0.0f, -3.91f, 3.91f,  0.0f, -3.91f, 3.91f,
-                                 0.0f, 1.955f, -7.82f, 0.0f, 1.955f, -1.955f};
-  tuningtable["werckmeister3"] = {0.0f, -3.91f, 3.91f,  0.0f, -3.91f, 3.91f,
-                                  0.0f, 1.955f, -7.82f, 0.0f, 1.955f, -1.955f};
+  tuningtable["werkmeister3"] = {11.730f, 1.955f, 3.910f, 5.865f, 1.955f, 9.775f,
+                                 0.0f,    7.820f, 3.910f, 0.0f,   7.820f, 3.910f};
+  tuningtable["werckmeister3"] = {11.730f, 1.955f, 3.910f, 5.865f, 1.955f, 9.775f,
+                                  0.0f,    7.820f, 3.910f, 0.0f,   7.820f, 3.910f};
   tuningtable["meantone4"] = {10.265f,  -13.686f, 3.422f,   20.53f,
                               -3.421f,  13.686f,  -10.265f, 6.843f,
                               -17.108f, 0.0f,     17.108f,  -6.843f};
-  tuningtable["meantone6"] = {6.0f,  -2.0f, 2.0f, 0.0f, -2.0f, 8.0f,
-                              -6.0f, 4.0f,  2.0f, 0.0f, 4.0f,  -4.0f};
+  tuningtable["meantone6"] = {5.865f,  -7.820f, 1.955f,  11.730f,
+                              -1.955f, 7.820f,  -5.865f, 3.910f,
+                              -9.775f, 0.0f,    9.775f,  -3.910f};
   tuningtable["valotti"] = {5.865f,  0.0f,  1.955f, 3.91f, -1.955f, 7.82f,
                             -1.955f, 3.91f, 1.955f, 0.0f,  5.865f,  -3.91f};
   tuningtable["vallotti"] = {5.865f,  0.0f,  1.955f, 3.91f, -1.955f, 7.82f,
                              -1.955f, 3.91f, 1.955f, 0.0f,  5.865f,  -3.91f};
-  tuningtable["Bach-Kellner1977"] = {8.211f,  -1.564f, 2.737f,  2.346f,
-                                     -2.737f, 6.256f,  -3.519f, 5.474f,
-                                     0.391f,  0.000f,  4.301f,  -0.782f};
+  tuningtable["Bach-Kellner1977"] = {8.211f, 1.369f, 2.737f,  4.106f,
+                                     1.369f, 6.843f, 0.0f,    5.474f,
+                                     2.737f, 0.0f,   5.474f,  2.737f};
   tuningtable["Neidhardt-1724-GrosseStadt"] = {5.865f, 1.955f, 1.955f, 3.910f,
                                                0.000f, 3.910f, 1.955f, 1.955f,
                                                1.955f, 0.000f, 3.910f, 1.955f};
@@ -304,8 +324,13 @@ tuner_t::tuner_t(const TASCAR::module_cfg_t& cfg)
   cum_pitches.resize(256);
   cum_weights.resize(256);
   cum_vectorstrengths.resize(256);
-  bin_min = (uint32_t)(fmin / srate * wlen);
-  bin_max = std::min((uint32_t)(wlen / 2), (uint32_t)(fmax / srate * wlen));
+  // The OLA processors use an FFT length of 4*wlen (see constructor), i.e.
+  // spectrum bin k corresponds to the frequency k * srate / fftlen:
+  const uint32_t fftlen = ola1.get_fftlen();
+  // analyze the first bin at or above fmin, but never the DC bin:
+  bin_min = std::max<uint32_t>(1, (uint32_t)ceilf(fmin * fftlen / srate));
+  // include the bin containing fmax, but never exceed the spectrum size:
+  bin_max = std::min(fftlen / 2 + 1, (uint32_t)(fmax * fftlen / srate) + 1);
   c_dphase_state.resize(ola1.s.n_);
   for(auto& c : c_dphase_state)
     c = 0.0f;
@@ -509,6 +534,7 @@ tuner_t::~tuner_t()
   if(target)
     lo_address_free(target);
   lo_message_free(msg);
+  lo_message_free(msg_strobe);
 }
 
 REGISTER_MODULE(tuner_t);
